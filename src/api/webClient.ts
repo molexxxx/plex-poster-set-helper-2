@@ -5,6 +5,7 @@ import type {
   AppEnv, ScheduledJob, SchedulerEngineStatus, CronPreview, ClearCachesRes, AnimeListStatus, LogHistoryReq, LogHistoryPage, LogStatus, LogExportRes, AppliedRecord, BrowserStatus, BrowserActionResult, BrowserInstallState,
   SectionItemsReq, BrowseSetsReq, UserSetsReq, CreatorSearchReq, CollectionsReq, CollectionSetsReq,
   CurrentArtReq, CurrentArtRes, UserSetsChunk, LinkedSetsReq, LinkedSetsRes, LinkSetReq, UnlinkSetReq,
+  SharedDataStatus, SharedDataResult,
 } from '../../electron/ipc/types'
 
 type SseHandler = (event: string, data: unknown) => void
@@ -174,6 +175,15 @@ export function createWebClient(): Api {
     config: {
       get: (): Promise<AppConfig> => apiFetch('/api/config'),
       set: (partial) => apiFetch('/api/config', { method: 'PATCH', body: JSON.stringify(partial) }),
+      sharedData: (): Promise<SharedDataStatus> => apiFetch('/api/config/shared-data'),
+      useSharedData: (dir: string): Promise<SharedDataResult> =>
+        apiFetch('/api/config/shared-data', { method: 'POST', body: JSON.stringify({ dir }) }),
+      pickSharedData: async (): Promise<SharedDataResult> => ({
+        ok: false,
+        status: await apiFetch<SharedDataStatus>('/api/config/shared-data'),
+        error: 'Type the folder path as the server sees it.',
+      }),
+      stopSharedData: (): Promise<SharedDataResult> => apiFetch('/api/config/shared-data', { method: 'DELETE' }),
     },
 
     bulk: {

@@ -1,9 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'crypto'
-import type { AppConfig } from '../ipc/types'
+import type { AppConfig, SharedDataResult, SharedDataStatus } from '../ipc/types'
 import { getUserDataPath, getLogPath } from '../runtime/paths'
 import { isWebMode } from '../runtime/runtime'
+import { SHARED_KEYS, SharedDataStore, pickShared } from './sharedData'
 
 /** The server address a fresh install starts with. */
 export const DEFAULT_SERVER_URL = 'http://localhost:32400'
@@ -117,7 +118,16 @@ function encryptToken(token: string): string {
   return token
 }
 
-/** Persistent app configuration in userData/config.json (all runtimes). */
+function sharedDirOf(raw: Partial<AppConfig>): string | undefined {
+  return raw.sharedDataDir?.trim() || undefined
+}
+
+/**
+ * Persistent app configuration in userData/config.json (all runtimes). With a
+ * shared data folder set, the library data (SHARED_KEYS) is read from and
+ * written to that folder's file instead, while this file keeps its last own
+ * copy for when sharing stops.
+ */
 export const ConfigService = {
   async init() {
     migrateLegacyElectronStore()
@@ -129,20 +139,82 @@ export const ConfigService = {
   get(): AppConfig {
     const raw = readRaw()
     const config = { ...DEFAULTS, ...raw }
+    const dir = sharedDirOf(raw)
+    if (dir) {
+      const shared = SharedDataStore.read(dir)
+      if (shared) Object.assign(config, pickShared(DEFAULTS), shared)
+    }
     if (config.token) {
       config.token = decryptToken(config.token as string)
     }
     return config
   },
 
+  /**
+   * Saves settings. Library data goes to the shared folder when one is set.
+   *
+   * @throws When the shared folder cannot be reached.
+   */
   set(partial: Partial<AppConfig>) {
-    const updates = { ...partial }
+    const updates: Record<string, unknown> = { ...partial }
     if (updates.token !== undefined) {
-      updates.token = encryptToken(updates.token)
+      updates.token = encryptToken(partial.token as string)
+    }
+    const dir = sharedDirOf(readRaw())
+    const shared = pickShared(updates)
+    if (dir && Object.keys(shared).length) {
+      SharedDataStore.write(dir, shared)
+      for (const key of SHARED_KEYS) delete updates[key]
     }
     Object.entries(updates).forEach(([key, value]) => {
       writeKey(key, value)
     })
+  },
+
+  /** Where the library data is kept and whether that folder can be reached. */
+  sharedData(): SharedDataStatus {
+    return SharedDataStore.status(sharedDirOf(readRaw()))
+  },
+
+  /**
+   * Keeps the library data in a folder several computers can reach. What the
+   * folder already holds is merged with this computer's data, so a second
+   * computer joining loses nothing on either side.
+   *
+   * @param input - The folder path.
+   * @returns The new status, or why the folder was refused.
+   */
+  useSharedData(input: string): SharedDataResult {
+    const dir = input.trim() ? path.resolve(input.trim()) : ''
+    if (!dir) return { ok: false, status: ConfigService.sharedData(), error: 'Choose a folder first' }
+    try {
+      const { merged } = SharedDataStore.join(dir, pickShared(ConfigService.get()))
+      writeKey('sharedDataDir', dir)
+      return { ok: true, status: ConfigService.sharedData(), merged }
+    } catch (err) {
+      return { ok: false, status: ConfigService.sharedData(), error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  /**
+   * Brings the library data back to this computer: the shared folder's
+   * current data is copied into config.json and the folder is no longer used.
+   *
+   * @returns The new status, with a note when the folder could not be read
+   *   and this computer's older copy is kept instead.
+   */
+  stopSharedData(): SharedDataResult {
+    const dir = sharedDirOf(readRaw())
+    if (!dir) return { ok: true, status: ConfigService.sharedData() }
+    const shared = SharedDataStore.readNow(dir)
+    const current = readJsonStore()
+    writeJsonStore({ ...current, ...(shared ?? {}), sharedDataDir: undefined })
+    SharedDataStore.reset()
+    return {
+      ok: true,
+      status: ConfigService.sharedData(),
+      error: shared ? undefined : 'The shared folder could not be read, so this computer keeps the copy it had when sharing started.',
+    }
   },
 
   getLogPath(): string {

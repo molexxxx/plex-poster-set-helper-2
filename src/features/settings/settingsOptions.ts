@@ -18,7 +18,7 @@ export const ANCHOR_GROUP: Record<string, GroupId> = {
   'plex-account': 'plex', 'plex-server': 'plex', libraries: 'plex',
   'mediux-filters': 'artwork', collections: 'artwork', 'quick-sync': 'artwork', tmdb: 'artwork',
   general: 'app', application: 'app', legacy: 'app',
-  scraper: 'advanced', browser: 'advanced', logs: 'advanced',
+  scraper: 'advanced', browser: 'advanced', 'shared-data': 'advanced', logs: 'advanced',
 }
 
 /** How the browser engine row names where its executable comes from. */

@@ -180,6 +180,11 @@ export async function startServer() {
     handlers.config.set(partial)
     return { ok: true }
   })
+  app.get('/api/config/shared-data', async () => handlers.config.sharedData())
+  app.post('/api/config/shared-data', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) =>
+    handlers.config.useSharedData(String(((req.body ?? {}) as { dir?: unknown }).dir ?? '')))
+  app.delete('/api/config/shared-data', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async () =>
+    handlers.config.stopSharedData())
 
   // Bulk
   app.get('/api/bulk/files', async () => handlers.bulk.listFiles())

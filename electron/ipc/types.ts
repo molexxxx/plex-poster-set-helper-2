@@ -211,6 +211,37 @@ export interface AppConfig {
   browserExecutablePath?: string
   /** Signature of the browser executable that last passed a launch check. */
   browserVerified?: string
+  /**
+   * Folder holding the library data several computers share (see SHARED_KEYS),
+   * such as a cloud-synced folder. Kept on this computer only.
+   */
+  sharedDataDir?: string
+}
+
+/** Where the shared library data lives and whether it can be reached. */
+export interface SharedDataStatus {
+  /** The shared folder; absent when the data stays on this computer. */
+  dir?: string
+  /** The data file inside the folder. */
+  file?: string
+  /** The folder can be read and written right now. */
+  available: boolean
+  /** When the file was last saved, as an ISO timestamp. */
+  savedAt?: string
+  /** The computer that saved it last. */
+  savedBy?: string
+  /** Why the folder or its file cannot be used right now. */
+  error?: string
+}
+
+/** The outcome of choosing or leaving a shared data folder. */
+export interface SharedDataResult {
+  ok: boolean
+  status: SharedDataStatus
+  /** Why the change was refused, or what to know about a change that went through. */
+  error?: string
+  /** The folder already held another computer's data, which was merged with this one's. */
+  merged?: boolean
 }
 
 /**
@@ -878,6 +909,10 @@ export type IpcChannels = {
   'scrape:cancel': { req: void; res: void }
   'config:get': { req: void; res: AppConfig }
   'config:set': { req: Partial<AppConfig>; res: void }
+  'config:sharedData': { req: void; res: SharedDataStatus }
+  'config:useSharedData': { req: string; res: SharedDataResult }
+  'config:pickSharedData': { req: void; res: SharedDataResult }
+  'config:stopSharedData': { req: void; res: SharedDataResult }
   'bulk:listFiles': { req: void; res: string[] }
   'bulk:readFile': { req: string; res: string[] }
   'bulk:writeFile': { req: BulkWriteReq; res: void }

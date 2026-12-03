@@ -10,6 +10,7 @@ import { usePlexAccount } from './hooks/usePlexAccount'
 import { useAnimeList } from './hooks/useAnimeList'
 import { useBrowserEngine } from './hooks/useBrowserEngine'
 import { useLogsAndCaches } from './hooks/useLogsAndCaches'
+import { useSharedData } from './hooks/useSharedData'
 import { useAppEnv } from './hooks/useAppEnv'
 import PlexGroup from './groups/PlexGroup'
 import ArtworkGroup from './groups/ArtworkGroup'
@@ -32,6 +33,7 @@ export default function SettingsPage()
   const anime = useAnimeList(group === 'artwork', announce)
   const browser = useBrowserEngine(announce)
   const maintenance = useLogsAndCaches(group === 'advanced', announce, setCfg)
+  const shared = useSharedData(group === 'advanced', announce, loadConfig)
   const { env, autoStart, engine, toggleAutoStart } = useAppEnv()
   const isWeb = !!env?.web
 
@@ -155,7 +157,7 @@ export default function SettingsPage()
           )}
 
           {group === 'advanced' && (
-            <AdvancedGroup cfg={cfg} autosave={autosave} isWeb={isWeb} browser={browser} maintenance={maintenance} setConfirm={setConfirm} />
+            <AdvancedGroup cfg={cfg} autosave={autosave} isWeb={isWeb} browser={browser} maintenance={maintenance} shared={shared} setConfirm={setConfirm} />
           )}
         </div>
       </div>

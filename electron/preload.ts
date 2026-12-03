@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppConfig, ArtworkType, ScrapeProgress, LogEntry, PlexAuthStatus, UpdateInfo, UpdateProgress, AppEnv, ScheduledJob, SchedulerEngineStatus, CronPreview, ClearCachesRes, AnimeListStatus, LogHistoryReq, LogHistoryPage, LogStatus, LogExportRes, AppliedRecord, BrowserStatus, BrowserActionResult, BrowserInstallState, SectionItemsReq, BrowseSetsReq, UserSetsReq, CreatorSearchReq, CollectionsReq, CollectionSetsReq, CurrentArtReq, UserSetsChunk, LinkedSetsReq, LinkedSetsRes, LinkSetReq, UnlinkSetReq } from './ipc/types'
+import type { AppConfig, ArtworkType, ScrapeProgress, LogEntry, PlexAuthStatus, UpdateInfo, UpdateProgress, AppEnv, ScheduledJob, SchedulerEngineStatus, CronPreview, ClearCachesRes, AnimeListStatus, LogHistoryReq, LogHistoryPage, LogStatus, LogExportRes, AppliedRecord, BrowserStatus, BrowserActionResult, BrowserInstallState, SectionItemsReq, BrowseSetsReq, UserSetsReq, CreatorSearchReq, CollectionsReq, CollectionSetsReq, CurrentArtReq, UserSetsChunk, LinkedSetsReq, LinkedSetsRes, LinkSetReq, UnlinkSetReq, SharedDataStatus, SharedDataResult } from './ipc/types'
 
 /** Typed IPC bridge exposed to the renderer as window.api. */
 const api = {
@@ -74,6 +74,10 @@ const api = {
   config: {
     get: (): Promise<AppConfig> => ipcRenderer.invoke('config:get'),
     set: (partial: Partial<AppConfig>) => ipcRenderer.invoke('config:set', partial),
+    sharedData: (): Promise<SharedDataStatus> => ipcRenderer.invoke('config:sharedData'),
+    useSharedData: (dir: string): Promise<SharedDataResult> => ipcRenderer.invoke('config:useSharedData', dir),
+    pickSharedData: (): Promise<SharedDataResult> => ipcRenderer.invoke('config:pickSharedData'),
+    stopSharedData: (): Promise<SharedDataResult> => ipcRenderer.invoke('config:stopSharedData'),
   },
 
   bulk: {

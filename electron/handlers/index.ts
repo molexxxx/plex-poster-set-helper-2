@@ -257,8 +257,22 @@ export const handlers = {
   config: {
     get: () => ConfigService.get(),
     set: (partial: Parameters<typeof ConfigService.set>[0]) => {
-      ConfigService.set(partial)
-      if (partial && 'logRetentionDays' in partial) Logger.setRetention(partial.logRetentionDays)
+      if (!partial) return
+      const { sharedDataDir: _sharedDataDir, ...rest } = partial
+      ConfigService.set(rest)
+      if ('logRetentionDays' in rest) Logger.setRetention(rest.logRetentionDays)
+    },
+    sharedData: () => ConfigService.sharedData(),
+    useSharedData: (dir: string) => {
+      const res = ConfigService.useSharedData(typeof dir === 'string' ? dir : '')
+      if (res.ok) Logger.info('App', `Library data is now shared through ${res.status.dir}${res.merged ? ', merged with the data already there' : ''}`)
+      else Logger.warn('App', `Could not use ${dir} for shared data: ${res.error}`)
+      return res
+    },
+    stopSharedData: () => {
+      const res = ConfigService.stopSharedData()
+      Logger.info('App', `Library data is back on this computer only${res.error ? ` (${res.error})` : ''}`)
+      return res
     },
   },
 

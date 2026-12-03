@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { agentLabel, animeListText, chromiumBuild, logRetentionText } from '../features/settings/settingsText'
+import { agentLabel, animeListText, chromiumBuild, logRetentionText, sharedDataResultText, sharedDataText } from '../features/settings/settingsText'
 
 const ANIME_LEAD = 'Matches anime in HAMA libraries by mapping their AniDB IDs to TMDB, using the Fribb anime-lists project.'
 
@@ -86,5 +86,43 @@ describe('animeListText', () =>
     expect(animeListText({ downloaded: true, updating: false, updatedAt: '2026-11-10T10:00:00Z', titles: 12345 }))
       .toBe(`${ANIME_LEAD} Downloaded ${date}, with ${(12345).toLocaleString()} titles.`)
     expect(animeListText({ downloaded: true, updating: false, updatedAt: '2026-11-10T10:00:00Z' })).toBe(`${ANIME_LEAD} Downloaded ${date}.`)
+  })
+})
+
+describe('sharedDataText', () =>
+{
+  it('says where the data lives and who saved it last', () =>
+  {
+    expect(sharedDataText(null)).toBe('Kept on this computer only.')
+    expect(sharedDataText({ available: false })).toBe('Kept on this computer only.')
+    expect(sharedDataText({ dir: 'D:/Sync', available: true })).toBe('Shared through this folder.')
+    const when = new Date('2026-12-03T10:00:00Z').toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    expect(sharedDataText({ dir: 'D:/Sync', available: true, savedAt: '2026-12-03T10:00:00Z', savedBy: 'OFFICE-PC' }))
+      .toBe(`Shared through this folder. Last saved ${when} by OFFICE-PC.`)
+    expect(sharedDataText({ dir: 'D:/Sync', available: false, error: 'gone' })).toMatch(/cannot be reached right now/)
+  })
+})
+
+describe('sharedDataResultText', () =>
+{
+  const status = { dir: 'D:/Sync', available: true }
+
+  it('explains a refused folder and stays quiet for a cancelled picker', () =>
+  {
+    expect(sharedDataResultText({ ok: false, status, error: 'That folder does not exist or cannot be reached' }, false))
+      .toBe('That folder does not exist or cannot be reached')
+    expect(sharedDataResultText({ ok: false, status }, false)).toBeUndefined()
+  })
+
+  it('says whether the folder already held data', () =>
+  {
+    expect(sharedDataResultText({ ok: true, status }, false)).toBe('Sharing through this folder.')
+    expect(sharedDataResultText({ ok: true, status, merged: true }, false)).toMatch(/merged with this computer's/)
+  })
+
+  it('confirms leaving the folder, or why the older copy is kept', () =>
+  {
+    expect(sharedDataResultText({ ok: true, status: { available: false } }, true)).toBe('The data is back on this computer only.')
+    expect(sharedDataResultText({ ok: true, status: { available: false }, error: 'The shared folder could not be read' }, true)).toBe('The shared folder could not be read')
   })
 })

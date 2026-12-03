@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Search, ScrollText, FolderOpen, RefreshCw, PlugZap, Link2, UserPlus, Users,
   User, Server, SlidersHorizontal, Filter, Sliders, Globe, Wrench, Package,
-  Film, Tv, Star, CalendarClock, CornerDownLeft,
+  Film, Tv, Star, CalendarClock, CornerDownLeft, FolderSync,
 } from 'lucide-react'
 import type { NavTab } from '../../app/App'
 import type { LibrarySection, ScheduledJob, LibraryItem } from '../../../electron/ipc/types'
@@ -74,6 +74,7 @@ const SETTINGS_ITEMS: Array<{ anchor: string; label: string; keywords: string; i
   { anchor: 'browser',        label: 'Browser engine (Chromium)',      keywords: 'browser chromium playwright install engine chrome edge', icon: <Globe size={16} /> },
   { anchor: 'general',        label: 'Window - dock, tray, launch at login', keywords: 'navigation dock status bar floating small screen tray notification launch login startup general', icon: <Wrench size={16} /> },
   { anchor: 'application',    label: 'Version and updates',            keywords: 'version update application about', icon: <Package size={16} /> },
+  { anchor: 'shared-data',    label: 'Shared data folder',             keywords: 'share sync cloud onedrive dropbox google drive folder computers machines history linked mappings', icon: <FolderSync size={16} /> },
   { anchor: 'logs',           label: 'Logs and cached data',           keywords: 'logs clear cache cached data folder retention keep days history', icon: <FolderOpen size={16} /> },
   { anchor: 'legacy',         label: 'Show legacy tools',              keywords: 'legacy manual import scrape bulk title mappings older tools navigation', icon: <Wrench size={16} /> },
 ]
