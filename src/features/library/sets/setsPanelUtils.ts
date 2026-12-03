@@ -1,4 +1,7 @@
 import type { BrowseSetsRes, LibraryItem, PlexArtSlot, PosterInfo, SetSource } from '../../../../electron/ipc/types'
+import { describeArtworkTypes } from '../../../../electron/services/schedule/artworkTypes'
+import { posterFileType, type ApplyContext, type FileType } from '../../../utils/posterGroups'
+
 /** The sites the panel asks, in the order their sets are listed. */
 export const SOURCES: SetSource[] = ['mediux', 'posterdb']
 
@@ -47,6 +50,23 @@ export function clampPanelWidth(w: number): number
 {
   const max = Math.min(PANEL_WIDTH_MAX, Math.round(window.innerWidth * 0.9))
   return Math.max(PANEL_WIDTH_MIN, Math.min(max, w))
+}
+
+/**
+ * Says why Apply found nothing to upload, so the click is never silent.
+ *
+ * @param willApply - The posters the apply scope reaches, before the type filter.
+ * @param types - The art types switched on.
+ * @param context - Whether a title or a Plex Collection is being viewed.
+ * @returns The reason shown on the set card.
+ */
+export function nothingToApplyReason(willApply: PosterInfo[], types: ReadonlySet<FileType>, context: ApplyContext): string
+{
+  const off = willApply.map(posterFileType).filter(t => !types.has(t))
+  if (off.length) return `Nothing to apply: ${describeArtworkTypes(off)} are turned off`
+  return context === 'collection'
+    ? 'Nothing in this set is for this collection or a movie in it'
+    : 'Nothing in this set is for this title or another one in your library'
 }
 
 /** Match a collection-member poster to a Plex collection child. */

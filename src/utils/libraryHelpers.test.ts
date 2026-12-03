@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { toArtFilter } from '../features/library/browser/gridOptions'
-import { clampPanelWidth, hiResArt, matchCollectionChild, sourceFailure, PANEL_WIDTH_DEFAULT } from '../features/library/sets/setsPanelUtils'
+import { clampPanelWidth, hiResArt, matchCollectionChild, nothingToApplyReason, sourceFailure, PANEL_WIDTH_DEFAULT } from '../features/library/sets/setsPanelUtils'
 import { browseCacheKey, currentArtCache, staleCurrentArt } from '../features/library/sets/setsCache'
 import type { LibraryItem, PosterInfo } from '../../electron/ipc/types'
 
@@ -123,5 +123,24 @@ describe('sets panel caches', () =>
     expect(currentArtCache.get('art-1')).toEqual({ slots: [{ key: 'art-1', label: 'A', kind: 'movie' }], fetchedAt: 0 })
     staleCurrentArt('missing')
     expect(currentArtCache.has('missing')).toBe(false)
+  })
+})
+
+describe('nothingToApplyReason', () =>
+{
+  const art = (extra: Partial<PosterInfo> = {}): PosterInfo => ({ title: 'Dune', url: 'https://x/1', source: 'posterdb', ...extra })
+
+  it('names the art types that are turned off', () =>
+  {
+    expect(nothingToApplyReason([art({ season: 'Backdrop' })], new Set(['poster']), 'title'))
+      .toBe('Nothing to apply: backdrops are turned off')
+    expect(nothingToApplyReason([art(), art({ season: 1, episode: 2 }), art({ season: 'Backdrop' }), art()], new Set(), 'title'))
+      .toBe('Nothing to apply: posters, backdrops, and title cards are turned off')
+  })
+
+  it('says when nothing in the set is for the item being viewed', () =>
+  {
+    expect(nothingToApplyReason([], new Set(['poster']), 'title')).toBe('Nothing in this set is for this title or another one in your library')
+    expect(nothingToApplyReason([], new Set(['poster']), 'collection')).toBe('Nothing in this set is for this collection or a movie in it')
   })
 })

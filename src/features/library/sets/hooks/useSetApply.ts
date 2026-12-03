@@ -7,7 +7,7 @@ import {
 import { appliedKey, loadAppliedIndex, recordAppliedBatch, type AppliedIndex } from '../../../../utils/appliedTracker'
 import { errorMessage } from '../../../../utils/errorMessage'
 import { applyError, applyPosters, type ApplyState } from '../../libraryShared'
-import { matchCollectionChild } from '../setsPanelUtils'
+import { matchCollectionChild, nothingToApplyReason } from '../setsPanelUtils'
 const NO_PICKS: Record<string, Record<string, string>> = {}
 
 interface SetApplyOptions
@@ -128,7 +128,11 @@ export function useSetApply({ item, types, memberInLib, collectionInPlex, collec
 
       const willApply = [...memberPosters, ...collArt]
       const enabledTotal = willApply.filter(p => types.has(posterFileType(p))).length
-      if (enabledTotal === 0) return
+      if (enabledTotal === 0)
+      {
+        setApplyMap(m => ({ ...m, [sKey]: { status: 'error', done: 0, total: 0, error: nothingToApplyReason(willApply, types, 'collection') } }))
+        return
+      }
       setApplyMap(m => ({ ...m, [sKey]: { status: 'applying', done: 0, total: enabledTotal } }))
 
       let totalDone = 0, totalFailed = 0
@@ -219,7 +223,11 @@ export function useSetApply({ item, types, memberInLib, collectionInPlex, collec
 
     const willApply = [...viewedPosters, ...siblingMembers, ...collArt]
     const enabledTotal = willApply.filter(p => types.has(posterFileType(p))).length
-    if (enabledTotal === 0) return
+    if (enabledTotal === 0)
+    {
+      setApplyMap(m => ({ ...m, [sKey]: { status: 'error', done: 0, total: 0, error: nothingToApplyReason(willApply, types, 'title') } }))
+      return
+    }
     setApplyMap(m => ({ ...m, [sKey]: { status: 'applying', done: 0, total: enabledTotal } }))
 
     let totalDone = 0, totalFailed = 0
