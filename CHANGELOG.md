@@ -4,6 +4,27 @@ Release notes for Plex Poster Set Helper 2. The Build & Release workflow reads t
 section whose heading matches the pushed tag and uses it as the GitHub release body,
 so keep each version under its own `## What's new in vX.Y.Z` heading.
 
+## What's new in v2.18.0
+
+### Shared data across computers
+Running the app on more than one computer against the same Plex server no longer means each one keeps its own record. **Settings → Advanced → Shared data** keeps the library data in a folder they all reach, such as a OneDrive, Dropbox, Google Drive, or Syncthing folder.
+
+- It covers the applied-art history behind the art filter, the Applied badges, and **Reset Posters**, plus linked sets, title mappings, and followed and hidden creators.
+- The first computer to choose the folder copies its data there. Each one after it merges its own data in, so nothing is lost on either side. **Stop sharing** copies the folder's data back to that computer.
+- Sign-in, the server address, schedules, and other settings stay on each computer, so two computers never run the same schedule.
+- The data is a single file that the sync client copies whole, so let it finish syncing before you switch computers. If the folder can't be reached, the app keeps showing the last copy it read, Settings says so, and changes to that data aren't saved until the folder is back.
+- In Docker, mount the synced folder into the container and type its path in Settings.
+
+### ThePosterDB sets that did nothing on Apply
+Some ThePosterDB sets showed in the sets panel, but Apply did nothing. The app sorts a set's posters into art for the title you're viewing and art for the set's other titles by name, and three kinds of names slipped through:
+
+- A Plex title with a year or country after it, like **Inside Man (2022)**, never matched the site's plain **Inside Man**, so that show's ThePosterDB sets wouldn't apply.
+- A number spelled out on one site and written as digits on the other, like **The Fantastic Four: First Steps** and **The Fantastic 4: First Steps**. These match now, so the movie finds its ThePosterDB sets on its own, with no link needed.
+- A poster or set you linked to a title the site names differently. A linked poster, or a linked set that covers a single title, now applies to the title you linked it to.
+
+### Apply says why when there is nothing to apply
+When a set has nothing for the title you're viewing or the other titles in your library, or only art of types you've turned off, the set card now says so instead of ignoring the click.
+
 ## What's new in v2.17.6
 
 ### Updated browser engines
