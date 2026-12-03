@@ -25,6 +25,18 @@ Some ThePosterDB sets showed in the sets panel, but Apply did nothing. The app s
 ### Apply says why when there is nothing to apply
 When a set has nothing for the title you're viewing or the other titles in your library, or only art of types you've turned off, the set card now says so instead of ignoring the click.
 
+### Updated runtime
+- The app runs on Electron 45.6.0, which updates its built-in Chromium to 156.0.8078.114 and Node.js to 24.23.0, and fixes a renderer crash and Node.js timers stopping after a page reload.
+- Playwright 1.65.2 updates the libraries it bundles that had security advisories. The hidden browser that reads MediUX and ThePosterDB stays on Chromium 159, so nothing is downloaded.
+
+### Security fixes
+- The Docker image's web server moves to @fastify/static 11.0.0, which refuses to serve dotfiles such as `.env` by default, and to @fastify/rate-limit 11.3.0. Its glob dependency moves to 14.0.7, which closes an advisory on unbounded brace expansion in ignore patterns.
+- The tools that build the installers move to tar 8.1.0, cross-spawn 7.1.2, and minimatch 11.0.10, closing every open advisory against them. These run only while the app is built, never in the app or the Docker image.
+- The MediUX page reader now recognizes a script end tag written with a space or attributes, such as `</script >`, which closes a CodeQL code scanning alert.
+
+### Under the hood
+The build and test tools moved to Vite 8.4.1, @vitejs/plugin-react 6.3.1, Vitest 5.1.2, eslint 10.16, typescript-eslint 8.74, concurrently 10.1, and Prettier 3.10.2, and the interface libraries to TanStack Query 5.108.4, lenis 1.3.30, and lucide-react 1.87.
+
 ## What's new in v2.17.6
 
 ### Updated browser engines
