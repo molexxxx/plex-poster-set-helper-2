@@ -4,6 +4,15 @@ Release notes for Plex Poster Set Helper 2. The Build & Release workflow reads t
 section whose heading matches the pushed tag and uses it as the GitHub release body,
 so keep each version under its own `## What's new in vX.Y.Z` heading.
 
+## What's new in v2.19.0
+
+### Sync a creator's movies, TV shows, or collections only
+A scheduled job can now leave some kinds of title alone, so one creator can handle your TV shows while another handles your movies, even when both publish art for both.
+
+- **Applies to**, in a job's **How it applies** and in the creator sync dialog, picks any of **Movies**, **TV shows**, and **Collections**. Every kind stays on until you turn one off, so existing jobs keep working as before.
+- A job never applies art to a kind it leaves out. Art whose kind the set already shows, like a TV show set, a season poster, or collection art, is skipped without looking it up in Plex; a movie poster and a show's main poster look alike, so those are checked against the Plex title they match.
+- The job's detail page shows the choice next to its artwork types.
+
 ## What's new in v2.18.0
 
 ### Shared data across computers
