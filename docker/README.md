@@ -134,7 +134,19 @@ docker compose -f docker/docker-compose.yml logs -f      # live logs
 
 Everything the app remembers - Plex login, schedules, and applied-poster history - lives
 under `/config` (mapped to a host folder or the `ppsh-config` volume). Back it up and
-you've backed up the app.
+you've backed up the app. With a shared data folder set (next question), the history lives
+in that folder instead.
+</details>
+
+<details>
+<summary><b>Can the container share history with the desktop app or another server?</b></summary>
+
+Yes. Mount a folder they can all reach, such as a synced folder on the host, into the
+container (`-v /path/to/synced:/shared`, or a second path mapping on Unraid), then enter
+`/shared` under **Settings → Advanced → Shared data**. Point the desktop app at the same
+folder on its side. Applied-poster history, linked sets, title mappings, and followed and
+hidden creators are then shared; sign-in, schedules, and settings stay with each copy. Let
+the folder finish syncing before you switch between them.
 </details>
 
 <details>
