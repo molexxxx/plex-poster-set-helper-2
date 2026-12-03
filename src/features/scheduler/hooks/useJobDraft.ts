@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { ArtworkType, ScheduledJob } from '../../../../electron/ipc/types'
+import type { ArtworkType, MediaKind, ScheduledJob } from '../../../../electron/ipc/types'
 import { analyzeUrls } from '../../../../electron/services/schedule/jobs'
 import { cronToForm, formToCron, type ScheduleForm } from '../../../../electron/services/schedule/cronText'
 import { useCronPreview } from './useCronPreview'
@@ -21,6 +21,7 @@ export function useJobDraft(initial?: ScheduledJob)
   const [skipApplied, setSkipApplied] = useState(initial?.skipApplied !== false)
   const [fillGaps,    setFillGaps]    = useState(initial?.fillGaps === true)
   const [assetTypes,  setAssetTypes]  = useState<ArtworkType[] | undefined>(initial?.assetTypes)
+  const [mediaTypes,  setMediaTypes]  = useState<MediaKind[] | undefined>(initial?.mediaTypes)
 
   const cronExpr  = formToCron(schedule)
   const { preview, current } = useCronPreview(cronExpr)
@@ -28,7 +29,7 @@ export function useJobDraft(initial?: ScheduledJob)
   const cronError = current && preview && !preview.valid ? preview.error ?? 'This schedule is not valid' : null
   const valid     = name.trim().length > 0 && urlInfo.urls.length > 0 && urlInfo.unsupported.length === 0 && !cronError
 
-  const snapshot = JSON.stringify({ name: name.trim(), urls: urlInfo.urls, cronExpr, enabled, skipApplied, fillGaps, assetTypes: assetTypes ?? null })
+  const snapshot = JSON.stringify({ name: name.trim(), urls: urlInfo.urls, cronExpr, enabled, skipApplied, fillGaps, assetTypes: assetTypes ?? null, mediaTypes: mediaTypes ?? null })
   const [initialSnapshot] = useState(snapshot)
   const dirty = snapshot !== initialSnapshot
 
@@ -40,7 +41,7 @@ export function useJobDraft(initial?: ScheduledJob)
 
   return {
     name, setName, urls, setUrls, schedule, update, enabled, setEnabled, skipApplied, setSkipApplied, fillGaps, setFillGaps,
-    assetTypes, setAssetTypes, cronExpr, preview, current, urlInfo, cronError, valid, dirty, lastRun, failedLinks,
+    assetTypes, setAssetTypes, mediaTypes, setMediaTypes, cronExpr, preview, current, urlInfo, cronError, valid, dirty, lastRun, failedLinks,
   }
 }
 

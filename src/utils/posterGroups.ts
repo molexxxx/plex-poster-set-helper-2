@@ -65,16 +65,17 @@ export function singleFileTypes(p: PosterInfo): Set<FileType> {
 }
 
 /**
- * Flips one type in a choice, keeping at least one type on.
+ * Flips one option in a choice, such as an artwork type or a kind of title,
+ * keeping at least one option on.
  *
- * @param on - Types currently on.
- * @param type - Type to flip.
+ * @param on - Options currently on.
+ * @param option - Option to flip.
  * @returns The new choice, or null when the flip would leave nothing on.
  */
-export function toggleFileType(on: Iterable<FileType>, type: FileType): Set<FileType> | null {
+export function toggleChoice<T extends string>(on: Iterable<T>, option: T): Set<T> | null {
   const next = new Set(on)
-  if (next.has(type)) next.delete(type)
-  else next.add(type)
+  if (next.has(option)) next.delete(option)
+  else next.add(option)
   return next.size ? next : null
 }
 

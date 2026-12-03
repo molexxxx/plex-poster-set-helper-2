@@ -1,6 +1,7 @@
 import type { ArtworkType, JobRun, ScheduledJob } from '../../../electron/ipc/types'
 import { creatorOfUrl } from '../../../electron/services/schedule/coverage'
 import { describeArtworkTypes } from '../../../electron/services/schedule/artworkTypes'
+import { MEDIA_KINDS, describeMediaKinds } from '../../../electron/services/schedule/mediaKinds'
 import { classifyUrl } from '../../../electron/scrapers/urlSource'
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -23,6 +24,19 @@ export function describeJobTypes(job: ScheduledJob, settingsTypes: ArtworkType[]
   return job.assetTypes
     ? `${capitalize(describeArtworkTypes(job.assetTypes))}, picked for this job`
     : `${capitalize(describeArtworkTypes(settingsTypes))}, as set in Settings`
+}
+
+/**
+ * Describes the kinds of title a job applies art to.
+ *
+ * @param job - The job.
+ * @returns A line such as "TV shows only".
+ */
+export function describeJobKinds(job: Pick<ScheduledJob, 'mediaTypes'>): string
+{
+  return job.mediaTypes
+    ? `${capitalize(describeMediaKinds(job.mediaTypes))} only`
+    : capitalize(describeMediaKinds(MEDIA_KINDS))
 }
 
 /**

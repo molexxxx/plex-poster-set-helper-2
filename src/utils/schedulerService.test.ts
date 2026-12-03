@@ -607,3 +607,56 @@ describe('artwork types', () =>
     expect(storedJob().assetTypes).toBeUndefined()
   })
 })
+
+describe('kinds of title', () =>
+{
+  it('applies only a creator\'s TV show sets, without looking up the rest', async () =>
+  {
+    const creatorJob = job({ urls: [creatorSyncUrl('willtong93')], creator: 'willtong93', mediaTypes: ['show'] })
+    state.config.scheduledJobs = [creatorJob]
+    vi.mocked(CreatorSetsService.catalog).mockResolvedValue({
+      capped: false,
+      sets: [
+        userSet('1', 'Show', [poster('main'), poster('e1', { season: 1, episode: 1 })]),
+        userSet('2', 'Movie', [poster('movie-main', { title: 'Movie' }), poster('coll', { title: 'Movie Collection', isCollection: true })], { mediaType: 'movie' }),
+      ],
+    })
+
+    await SchedulerService._execute(creatorJob, 'schedule')
+
+    expect(vi.mocked(PlexService.uploadPoster).mock.calls.map(c => c[0].imageUrl)).toEqual(['main', 'e1'])
+    expect(vi.mocked(PlexService.findInLibrary).mock.calls.map(c => c[0].title)).toEqual(['Show'])
+    expect(PlexService.findCollection).not.toHaveBeenCalled()
+  })
+
+  it('skips show art from a link before any lookup and checks the rest against the Plex match', async () =>
+  {
+    const moviesOnly = job({ urls: [SET_URL], mediaTypes: ['movie'] })
+    state.config.scheduledJobs = [moviesOnly]
+    scrapeReturns({ [SET_URL]: [poster('cover', { source: 'posterdb', season: 'Cover' }), poster('main')] })
+
+    await SchedulerService._execute(moviesOnly, 'manual')
+
+    expect(PlexService.uploadPoster).not.toHaveBeenCalled()
+    expect(PlexService.findInLibrary).toHaveBeenCalledTimes(1)
+    expect(storedJob().lastStatus).toBe('success')
+  })
+
+  it('applies everything a link finds when the job takes every kind', async () =>
+  {
+    state.config.scheduledJobs = [job()]
+    scrapeReturns({ [SET_URL]: [poster('cover', { source: 'posterdb', season: 'Cover' }), poster('main')] })
+
+    await SchedulerService._execute(job(), 'manual')
+
+    expect(vi.mocked(PlexService.uploadPoster).mock.calls.map(c => c[0].imageUrl)).toEqual(['cover', 'main'])
+  })
+
+  it('stores a job\'s kinds and drops them when every kind is picked', () =>
+  {
+    SchedulerService.save(job({ mediaTypes: ['collection', 'movie'] }))
+    expect(storedJob().mediaTypes).toEqual(['movie', 'collection'])
+    SchedulerService.save(job({ mediaTypes: ['movie', 'show', 'collection'] }))
+    expect(storedJob().mediaTypes).toBeUndefined()
+  })
+})

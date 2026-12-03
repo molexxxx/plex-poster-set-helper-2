@@ -71,7 +71,7 @@ export interface QuickSyncRequest
   /** Artwork types for a newly created job; a job that already covers the URLs keeps its own. */
   assetTypes?: ArtworkType[]
   /** Settings chosen in the sync dialog; they apply to the new or existing job alike. */
-  overrides?: Partial<Pick<ScheduledJob, 'cronExpr' | 'fillGaps' | 'since' | 'assetTypes'>>
+  overrides?: Partial<Pick<ScheduledJob, 'cronExpr' | 'fillGaps' | 'since' | 'assetTypes' | 'mediaTypes'>>
 }
 
 export type QuickSyncPlan =
@@ -106,8 +106,9 @@ export function planQuickSync(jobs: ScheduledJob[], req: QuickSyncRequest, makeI
   if ('since' in overrides && !overrides.since) delete job.since
   if (!overrides.fillGaps && 'fillGaps' in overrides) delete job.fillGaps
   if ('assetTypes' in overrides && !overrides.assetTypes?.length) delete job.assetTypes
+  if ('mediaTypes' in overrides && !overrides.mediaTypes?.length) delete job.mediaTypes
   const changed = job.cronExpr !== plan.job.cronExpr || !!job.fillGaps !== !!plan.job.fillGaps || job.since !== plan.job.since
-    || !sameJobArtwork(job, plan.job)
+    || !sameJobArtwork(job, plan.job) || !sameJobKinds(job, plan.job)
   if (plan.kind === 'exists') return changed ? { kind: 'update', job, added: 0, reenabled: false } : plan
   return { ...plan, job }
 }
@@ -156,6 +157,12 @@ function sameJobArtwork(a: ScheduledJob, b: ScheduledJob): boolean
 {
   if (!a.assetTypes || !b.assetTypes) return !a.assetTypes === !b.assetTypes
   return sameArtworkTypes(a.assetTypes, b.assetTypes)
+}
+
+function sameJobKinds(a: ScheduledJob, b: ScheduledJob): boolean
+{
+  if (!a.mediaTypes || !b.mediaTypes) return !a.mediaTypes === !b.mediaTypes
+  return sameArtworkTypes(a.mediaTypes, b.mediaTypes)
 }
 
 /**

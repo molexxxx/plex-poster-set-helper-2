@@ -24,7 +24,7 @@ interface JobFormProps
 export default function JobForm({ initial, settingsTypes, onSave, onClose }: JobFormProps)
 {
   const draft = useJobDraft(initial)
-  const { name, urlInfo, cronExpr, enabled, skipApplied, fillGaps, assetTypes, valid, dirty } = draft
+  const { name, urlInfo, cronExpr, enabled, skipApplied, fillGaps, assetTypes, mediaTypes, valid, dirty } = draft
   const [saving,      setSaving]      = useState(false)
   const [error,       setError]       = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -70,6 +70,7 @@ export default function JobForm({ initial, settingsTypes, onSave, onClose }: Job
         skipApplied,
         fillGaps,
         assetTypes,
+        mediaTypes,
       }, runAfterSave)
     }
     catch (err)

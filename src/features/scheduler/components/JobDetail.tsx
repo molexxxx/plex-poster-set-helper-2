@@ -7,7 +7,7 @@ import ProgressBar from '../../../components/ui/ProgressBar'
 import type { ArtworkType, ScheduledJob } from '../../../../electron/ipc/types'
 import { describeCron } from '../../../../electron/services/schedule/cronText'
 import { describeProgress, describeRun, relativeTime } from '../../../../electron/services/schedule/runs'
-import { describeJobTypes, formatWhen, jobIdentity, jobStatus, statusLabel } from '../schedulerFormat'
+import { describeJobKinds, describeJobTypes, formatWhen, jobIdentity, jobStatus, statusLabel } from '../schedulerFormat'
 import StatusIcon from './StatusIcon'
 import DetailBlock from './DetailBlock'
 import HistoryEntry from './HistoryEntry'
@@ -150,6 +150,12 @@ export default function JobDetail({ job, settingsTypes, now, starting, canMoveUp
           <div className={shared.detailRowText}>
             <span className={shared.detailRowLabel}>Artwork types</span>
             <span className={shared.detailRowValue}>{describeJobTypes(job, settingsTypes)}</span>
+          </div>
+        </div>
+        <div className={shared.detailRow}>
+          <div className={shared.detailRowText}>
+            <span className={shared.detailRowLabel}>Applies to</span>
+            <span className={shared.detailRowValue}>{describeJobKinds(job)}</span>
           </div>
         </div>
         <div className={shared.detailRow}>

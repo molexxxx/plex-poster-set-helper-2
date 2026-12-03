@@ -104,6 +104,9 @@ export interface ResetReq {
 /** Kinds of artwork a set can carry, as MediUX names them. */
 export type ArtworkType = 'poster' | 'backdrop' | 'title_card'
 
+/** A kind of library title a scheduled job can be limited to. */
+export type MediaKind = 'movie' | 'show' | 'collection'
+
 export interface ScrapeReq {
   url: string
   workerId?: number
@@ -528,6 +531,8 @@ export interface ScheduledJob {
   fillGaps?: boolean
   /** Artwork types this job applies from either site. Unset follows the types picked in Settings. */
   assetTypes?: ArtworkType[]
+  /** Kinds of library titles this job applies art to. Unset applies to every kind. */
+  mediaTypes?: MediaKind[]
   /** MediUX creator this job syncs, set for jobs created from the Creators view. */
   creator?: string
   /** ISO time; a creator sync applies only sets added or updated after it. Unset applies the whole catalog. */

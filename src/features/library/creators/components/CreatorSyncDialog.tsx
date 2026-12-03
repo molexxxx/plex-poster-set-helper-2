@@ -5,7 +5,8 @@ import Button from '../../../../components/ui/Button'
 import Select from '../../../../components/ui/Select'
 import Switch from '../../../../components/ui/Switch'
 import TypeToggles from '../../../../components/ui/TypeToggles'
-import type { MediuxUserSet, ScheduledJob } from '../../../../../electron/ipc/types'
+import MediaKindToggles from '../../../../components/ui/MediaKindToggles'
+import type { MediaKind, MediuxUserSet, ScheduledJob } from '../../../../../electron/ipc/types'
 import type { FileType } from '../../../../utils/posterGroups'
 import { uuid } from '../../../../utils/uuid'
 import { errorMessage } from '../../../../utils/errorMessage'
@@ -13,6 +14,7 @@ import {
   QUICK_SCHEDULES, describeQuickSync, planQuickSync, type QuickSyncRequest,
 } from '../../../../../electron/services/schedule/quickSync'
 import { artworkOverride } from '../../../../../electron/services/schedule/artworkTypes'
+import { MEDIA_KINDS, mediaKindsHelp, mediaKindsOverride } from '../../../../../electron/services/schedule/mediaKinds'
 import { creatorSyncUrl } from '../../../../../electron/services/schedule/coverage'
 import { describeCron } from '../../../../../electron/services/schedule/cronText'
 import shared from './catalogShared.module.css'
@@ -47,7 +49,7 @@ function formatDate(iso: string): string
 /**
  * Sets up or edits a creator sync: when it runs, whether it starts from today's
  * uploads or applies the whole catalog now, which artwork types it applies,
- * and whether it only fills gaps.
+ * which kinds of title it applies to, and whether it only fills gaps.
  * Nothing is scheduled until the user confirms with the scope spelled out.
  */
 export default function CreatorSyncDialog({ open, username, scope, jobs, matchedTitles, defaultCron, pickedTypes, settingsTypes, onClose, onSaved }: Props)
@@ -55,6 +57,8 @@ export default function CreatorSyncDialog({ open, username, scope, jobs, matched
   const scheduleLabelId = useId()
   const typesLabelId = useId()
   const typesDescId = useId()
+  const kindsLabelId = useId()
+  const kindsDescId = useId()
   const gapsLabelId = useId()
   const gapsDescId = useId()
   const startName = useId()
@@ -81,6 +85,7 @@ export default function CreatorSyncDialog({ open, username, scope, jobs, matched
   const [fillGaps, setFillGaps] = useState(!!existing?.fillGaps)
   const [start, setStart] = useState<Start>(existing && !existing.since ? 'everything' : 'new')
   const [assetTypes, setAssetTypes] = useState<FileType[] | undefined>(() => (existing ? existing.assetTypes : artworkOverride(pickedTypes, settingsTypes)))
+  const [mediaTypes, setMediaTypes] = useState<MediaKind[] | undefined>(existing?.mediaTypes)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -96,8 +101,8 @@ export default function CreatorSyncDialog({ open, username, scope, jobs, matched
     try
     {
       const overrides: QuickSyncRequest['overrides'] = isCreator
-        ? { cronExpr, fillGaps, assetTypes, since: start === 'new' ? since ?? new Date().toISOString() : undefined }
-        : { cronExpr, fillGaps, assetTypes }
+        ? { cronExpr, fillGaps, assetTypes, mediaTypes, since: start === 'new' ? since ?? new Date().toISOString() : undefined }
+        : { cronExpr, fillGaps, assetTypes, mediaTypes }
       const plan = planQuickSync(await window.api.scheduler.list(), { ...request, overrides }, uuid)
       const saved = plan.kind === 'exists' ? plan.job : await window.api.scheduler.save(plan.job)
       const when = describeCron(saved.cronExpr).toLowerCase()
@@ -186,6 +191,17 @@ export default function CreatorSyncDialog({ open, username, scope, jobs, matched
               ? 'The types picked in Settings. The sync follows any change made there.'
               : 'Every type is switched off in Settings, so the sync applies nothing until you pick some here.'}
           </span>
+        </div>
+
+        <div className={styles.syncField}>
+          <span id={kindsLabelId} className={styles.syncLabel}>Applies to</span>
+          <MediaKindToggles
+            value={mediaTypes ?? MEDIA_KINDS}
+            onChange={next => setMediaTypes(mediaKindsOverride(next))}
+            ariaLabelledBy={kindsLabelId}
+            ariaDescribedBy={kindsDescId}
+          />
+          <span id={kindsDescId} className={styles.syncChoiceDesc}>{mediaKindsHelp(mediaTypes, 'sync')}</span>
         </div>
 
         <div className={styles.syncRow}>

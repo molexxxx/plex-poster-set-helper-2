@@ -8,7 +8,7 @@ import { Logger } from './logger'
 import { PlexService } from './plex/plexService'
 import { CreatorSetsService } from './creatorSetsService'
 import { ScraperFactory } from '../scrapers/scraperFactory'
-import type { AppliedRecord, ArtworkType, CronPreview, JobProgress, JobRun, PosterInfo, ScheduledJob, SchedulerEngineStatus } from '../ipc/types'
+import type { AppliedRecord, ArtworkType, CronPreview, JobProgress, JobRun, MediaKind, PosterInfo, ScheduledJob, SchedulerEngineStatus } from '../ipc/types'
 import { getUserDataPath } from '../runtime/paths'
 import { appEvents } from '../runtime/events'
 import { isWebMode } from '../runtime/runtime'
@@ -23,6 +23,7 @@ import {
   type RunTally,
 } from './schedule/runs'
 import { jobArtworkTypes, posterKind } from './schedule/artworkTypes'
+import { jobMediaKinds, posterMediaKind } from './schedule/mediaKinds'
 import { normalizeJob, reorderJobs, withNextRun } from './schedule/jobs'
 import { previewCron } from './schedule/cronText'
 
@@ -81,6 +82,8 @@ interface RunContext {
   coverage: SlotCoverage | null
   /** Artwork types this run applies: the job's own, or the ones picked in Settings. */
   filters: Set<ArtworkType>
+  /** Kinds of title this run applies art to; null for every kind. */
+  kinds: Set<MediaKind> | null
   lookups: Map<string, Promise<ResolvedItem | null>>
   records: Map<string, AppliedRecord>
   mainThumb: Set<string>
@@ -122,6 +125,16 @@ function cleanupEngine() {
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * Whether a run may apply a poster, judged before any Plex lookup. A poster
+ * whose kind only Plex can tell passes here and is checked once matched.
+ */
+function kindAllowed(ctx: RunContext, poster: PosterInfo, setKind?: 'movie' | 'show'): boolean {
+  if (!ctx.kinds) return true
+  const kind = posterMediaKind(poster, setKind)
+  return !kind || ctx.kinds.has(kind)
 }
 
 function localTimeZone(): string {
@@ -471,6 +484,7 @@ export const SchedulerService = {
         tally.unmatchedTitles.add(label)
         return
       }
+      if (ctx.kinds && !ctx.kinds.has(target.type)) return
       const targetLabel = titleLabel(target.title, target.year)
       if (ctx.applied?.get(target.key)?.has(poster.url)) {
         tally.skipped++
@@ -569,7 +583,7 @@ export const SchedulerService = {
     for (let i = 0; i < sets.length; i++) {
       const set = sets[i]
       const current = titleLabel(set.title, set.year)
-      const posters = set.posters.filter(p => ctx.filters.has(posterKind(p)))
+      const posters = set.posters.filter(p => ctx.filters.has(posterKind(p)) && kindAllowed(ctx, p, set.mediaType))
       for (let j = 0; j < posters.length; j++) {
         if (this._stopping(job.id)) return
         const poster = posters[j]
@@ -583,10 +597,11 @@ export const SchedulerService = {
   async _syncUrl(ctx: RunContext, url: string, base: JobProgress): Promise<void> {
     const { job, tally } = ctx
     let scrapeError: string | undefined
-    const posters = await ScraperFactory.scrapeUrl(url, p => {
+    const scraped = await ScraperFactory.scrapeUrl(url, p => {
       if (p.status === 'error') scrapeError = p.error ?? 'Scrape failed'
     }, 0, [...ctx.filters])
-    if (scrapeError && !posters.length) {
+    const posters = scraped.filter(p => kindAllowed(ctx, p))
+    if (scrapeError && !scraped.length) {
       tally.urlErrors++
       tally.firstError ??= `${url}: ${scrapeError}`
       Logger.warn('Scheduler', `URL failed in job "${job.name}": ${scrapeError}`)
@@ -624,6 +639,7 @@ export const SchedulerService = {
         applied: job.skipApplied === false ? null : appliedUrlIndex(history),
         coverage: job.fillGaps ? slotCoverage(history) : null,
         filters: new Set(jobArtworkTypes(job, cfg.mediuxFilters)),
+        kinds: jobMediaKinds(job),
         lookups: new Map(),
         records: new Map(),
         mainThumb: new Set(),

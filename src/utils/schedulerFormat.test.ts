@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { describeJobTypes, formatWhen, jobIdentity, jobStatus, ordinal, statusLabel } from '../features/scheduler/schedulerFormat'
+import { describeJobKinds, describeJobTypes, formatWhen, jobIdentity, jobStatus, ordinal, statusLabel } from '../features/scheduler/schedulerFormat'
 import { trapTab } from '../features/scheduler/components/JobForm/trapTab'
 import type { ScheduledJob } from '../../electron/ipc/types'
 
@@ -18,6 +18,16 @@ describe('ordinal', () =>
   it('uses th for the teens', () =>
   {
     expect([11, 12, 13, 111, 112, 113].map(ordinal)).toEqual(['11th', '12th', '13th', '111th', '112th', '113th'])
+  })
+})
+
+describe('describeJobKinds', () =>
+{
+  it('names the kinds a job is limited to, or every kind', () =>
+  {
+    expect(describeJobKinds(job({ mediaTypes: ['show'] }))).toBe('TV shows only')
+    expect(describeJobKinds(job({ mediaTypes: ['movie', 'collection'] }))).toBe('Movies and collections only')
+    expect(describeJobKinds(job())).toBe('Movies, TV shows, and collections')
   })
 })
 

@@ -2,6 +2,7 @@ import type { ScheduledJob } from '../../ipc/types'
 import { classifyUrl } from '../../scrapers/urlSource'
 import { nextCronRuns, cronExpressionError } from './cron'
 import { parseArtworkTypes } from './artworkTypes'
+import { MEDIA_KINDS, parseMediaKinds } from './mediaKinds'
 
 const MAX_NAME_LENGTH = 120
 
@@ -156,6 +157,8 @@ export function normalizeJob(input: unknown, existing: ScheduledJob | undefined,
 
   const assetTypes = parseArtworkTypes(raw.assetTypes)
   if (assetTypes && !assetTypes.length) throw new ScheduleValidationError('Pick at least one type of artwork for the job')
+  const mediaTypes = parseMediaKinds(raw.mediaTypes)
+  if (mediaTypes && !mediaTypes.length) throw new ScheduleValidationError('Pick at least one kind of title for the job')
 
   const creator = typeof raw.creator === 'string' && raw.creator.trim() ? raw.creator.trim() : undefined
   const job: ScheduledJob = {
@@ -168,6 +171,7 @@ export function normalizeJob(input: unknown, existing: ScheduledJob | undefined,
   }
   if (raw.fillGaps === true) job.fillGaps = true
   if (assetTypes) job.assetTypes = assetTypes
+  if (mediaTypes && mediaTypes.length < MEDIA_KINDS.length) job.mediaTypes = mediaTypes
   if (creator) job.creator = creator
   if (typeof raw.since === 'string' && !Number.isNaN(Date.parse(raw.since))) job.since = new Date(raw.since).toISOString()
   if (existing?.lastRun) job.lastRun = existing.lastRun

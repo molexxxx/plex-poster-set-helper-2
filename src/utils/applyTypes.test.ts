@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { PosterInfo } from '../../electron/ipc/types'
-import { filterByTypes, singleFileTypes, toggleFileType, type FileType } from './posterGroups'
+import { filterByTypes, singleFileTypes, toggleChoice, type FileType } from './posterGroups'
 import { applyPosters } from '../features/library/libraryShared'
 import { artworkOverride } from '../../electron/services/schedule/artworkTypes'
 
@@ -43,24 +43,24 @@ describe('filterByTypes', () =>
   })
 })
 
-describe('toggleFileType', () =>
+describe('toggleChoice', () =>
 {
   it('switches a type off and back on', () =>
   {
-    const off = toggleFileType(['poster', 'backdrop', 'title_card'], 'title_card')
+    const off = toggleChoice(['poster', 'backdrop', 'title_card'], 'title_card')
     expect(off && [...off]).toEqual(['poster', 'backdrop'])
-    const on = toggleFileType(off!, 'title_card')
+    const on = toggleChoice(off!, 'title_card')
     expect(on && [...on].sort()).toEqual(['backdrop', 'poster', 'title_card'])
   })
 
   it('keeps the last type on', () =>
   {
-    expect(toggleFileType(['poster'], 'poster')).toBeNull()
+    expect(toggleChoice(['poster'], 'poster')).toBeNull()
   })
 
   it('turns a type on from an empty Settings choice', () =>
   {
-    expect([...toggleFileType([], 'backdrop')!]).toEqual(['backdrop'])
+    expect([...toggleChoice([], 'backdrop')!]).toEqual(['backdrop'])
   })
 })
 
@@ -109,14 +109,14 @@ describe('the choice a job or a scheduled set stores', () =>
 
   it('stores the toggles once title cards are switched off', () =>
   {
-    const picked = toggleFileType(settings, 'title_card')!
+    const picked = toggleChoice(settings, 'title_card')!
     expect(artworkOverride(picked, settings)).toEqual(['poster', 'backdrop'])
   })
 
   it('goes back to following Settings when the toggles are switched back', () =>
   {
-    const off = toggleFileType(settings, 'title_card')!
-    const back = toggleFileType(off, 'title_card')!
+    const off = toggleChoice(settings, 'title_card')!
+    const back = toggleChoice(off, 'title_card')!
     expect(artworkOverride(back, settings)).toBeUndefined()
   })
 })
