@@ -43,7 +43,7 @@
     "url": "https://github.com/molexxxx/plex-poster-set-helper-2.git"
   },
   "dependencies": {
-    "@fastify/rate-limit": "^11.2.2",
+    "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^10.1.12",
     "cheerio": "^1.2.0",
     "electron-updater": "^6.8.12",
