@@ -655,7 +655,7 @@ export class MediuxScraper extends BaseScraper
 
       const fallback = parseOgTitle(html)
       const scripts: string[] = []
-      const re = /<script[^>]*>([\s\S]*?)<\/script>/gi
+      const re = /<script[^>]*>([\s\S]*?)<\/script[^>]*>/gi
       let m: RegExpExecArray | null
       while ((m = re.exec(html)) !== null) scripts.push(m[1])
 

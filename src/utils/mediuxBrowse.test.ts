@@ -127,6 +127,18 @@ describe('MediuxScraper.browseSets', () =>
     expect(Logger.warn).not.toHaveBeenCalled()
   })
 
+  it('reads script blocks whose end tag carries whitespace', async () =>
+  {
+    const script = flightScript([{ id: 5, name: 'Dune (2021) Set' }])
+    fetchMock.mockResolvedValueOnce(response(`<html><body><script>${script}</script >${PADDING}</body></html>`))
+    const { scraper, newContext } = scraperWithBrowser()
+
+    const sets = await scraper.browseSets('438631', 'movie')
+
+    expect(sets.map(s => s.id)).toEqual(['5'])
+    expect(newContext).not.toHaveBeenCalled()
+  })
+
   it('asks again for a collection set page that runs out of time', async () =>
   {
     fetchMock
