@@ -23,7 +23,7 @@ const { PosterdbScraper, resetPosterdbCaches } = await import('../../electron/sc
 const { posterdbPageUrl, posterdbUrlType } = await import('../../electron/scrapers/posterdb/posterdbSite')
 const { parseYear, parseCardTitle, parseCards, cardsToPosters, isMediaCard, isMediaPage } = await import('../../electron/scrapers/posterdb/cards')
 const { normalizeTitle, isSearchPage, parseSearchHits, titleAliases, pickSearchHit, pickSearchHits } = await import('../../electron/scrapers/posterdb/titleMatch')
-const { stubsFromCards, classifySetPosters, stubToSummary, cleanSetName, parentSetId } = await import('../../electron/scrapers/posterdb/setStubs')
+const { stubsFromCards, classifySetPosters, stubToSummary, cleanSetName, parentSetId, linkedTitleRefs, cardTitleRefs } = await import('../../electron/scrapers/posterdb/setStubs')
 const { parseProfileAvatar, resolveAvatars, guessedAvatarUrl, lookUpAvatars } = await import('../../electron/scrapers/posterdb/avatars')
 
 type Scraper = InstanceType<typeof PosterdbScraper>
@@ -83,6 +83,13 @@ function searchPage(term: string, rows: SearchHit[], full = false): string
   const filler = full ? Array.from({ length: 36 - rows.length }, (_, i) => hit(String(9000 + i), `Filler ${i}`, 1999)) : []
   const list = [...rows, ...filler].map(r => `<a href="/posters/${r.mediaId}"><strong>${r.title}</strong> (${r.year ?? 'N/A'})</a>`).join('')
   return `<html><head><title>${term} - Search | The Poster Database (TPDb)</title></head><body><nav><a href="/posters/requests">Requests</a></nav>${list}</body></html>`
+}
+
+/** A poster page pointing at the set it belongs to. */
+function posterPage(setUrl: string): string
+{
+  return `<html><head><title>Poster | The Poster Database (TPDb)</title></head><body><a id="main_poster_container"></a>` +
+    `<a class="btn" href="${setUrl}" data-toggle="tooltip" title="View Set Page">View Set Page</a></body></html>`
 }
 
 function profilePage(avatar: string): string
@@ -244,6 +251,14 @@ describe('normalizeTitle and titleAliases', () =>
     expect(normalizeTitle('君の名は。')).toBe('君の名は')
   })
 
+  it('reads number words and digits alike, whole words only', () =>
+  {
+    expect(normalizeTitle('The Fantastic Four: First Steps')).toBe(normalizeTitle('The Fantastic 4: First Steps'))
+    expect(normalizeTitle('Ocean\'s Eleven')).toBe('ocean s 11')
+    expect(normalizeTitle('Someone Great')).toBe('someone great')
+    expect(normalizeTitle('Constructor')).toBe('constructor')
+  })
+
   it('lists the forms a Plex title may appear under', () =>
   {
     expect(titleAliases('The Office (US)', 'show')).toEqual(['office us', 'office'])
@@ -319,6 +334,12 @@ describe('pickSearchHit', () =>
     expect(pickSearchHit([hit('3', 'Dune: Part Two', 2024)], wants, 2024)).toBeNull()
     expect(pickSearchHit([hit('3', 'Dune: Part Two', 2024)], wants, undefined)).toBeNull()
   })
+
+  it('finds a title the site writes with digits where Plex spells the number', () =>
+  {
+    const rows = [hit('4497', 'The Fantastic Four', 1994), hit('4498', 'The Fantastic 4: First Steps', 2025)]
+    expect(pickSearchHit(rows, titleAliases('The Fantastic Four: First Steps', 'movie'), 2025)?.mediaId).toBe('4498')
+  })
 })
 
 describe('classifySetPosters', () =>
@@ -346,6 +367,59 @@ describe('classifySetPosters', () =>
     ]
     expect(classifySetPosters(seasons, 'Breaking Bad', 2008, 'show').map(p => p.isCollectionMember)).toEqual([undefined, undefined, undefined, undefined])
     expect(classifySetPosters([poster('Better Call Saul', 2015)], 'Breaking Bad', 2008, 'show')[0].isCollectionMember).toBe(true)
+  })
+
+  it('reads a Plex title with a year or country qualifier as the bare site title', () =>
+  {
+    const posters = [poster('Inside Man', 2022, { season: 'Cover' }), poster('Inside Man', 2022, { season: 1 }), poster('Inside Man', 2006)]
+    expect(classifySetPosters(posters, 'Inside Man (2022)', 2022, 'show').map(p => p.isCollectionMember)).toEqual([undefined, undefined, true])
+    expect(classifySetPosters([poster('The Office', 2005)], 'The Office (US)', 2005, 'show')[0].isCollectionMember).toBeUndefined()
+  })
+
+  it('takes a title the site spells differently when it is vouched for', () =>
+  {
+    const posters = [poster('Star Wars: Episode IV - A New Hope', 1977), poster('The Empire Strikes Back', 1980)]
+    const sameAs = [{ title: 'Star Wars: Episode IV - A New Hope', year: 1977 }]
+    expect(classifySetPosters(posters, 'Star Wars', 1977, 'movie').map(p => p.isCollectionMember)).toEqual([true, true])
+    expect(classifySetPosters(posters, 'Star Wars', 1977, 'movie', sameAs).map(p => p.isCollectionMember)).toEqual([undefined, true])
+    // A same-named title from another year is still a sibling.
+    expect(classifySetPosters([poster('Dune', 1984)], 'Dune', 2021, 'movie', [{ title: 'Dune', year: 2021 }])[0].isCollectionMember).toBe(true)
+    // From a Plex Collection every movie poster stays a member.
+    expect(classifySetPosters(posters, 'Star Wars', undefined, 'collection', sameAs).map(p => p.isCollectionMember)).toEqual([true, true])
+  })
+})
+
+describe('linkedTitleRefs and cardTitleRefs', () =>
+{
+  it('names the linked poster\'s title', () =>
+  {
+    const cards = [
+      raw('1', 'Collection', { title: 'Star Wars Collection' }),
+      raw('2', 'Movie', { title: 'A New Hope', year: 1977 }),
+      raw('3', 'Movie', { title: 'The Empire Strikes Back', year: 1980 }),
+    ]
+    expect(linkedTitleRefs(cards, '3')).toEqual([{ title: 'The Empire Strikes Back', year: 1980 }])
+    // Collection art names no title, and the set spans two.
+    expect(linkedTitleRefs(cards, '1')).toEqual([])
+    expect(linkedTitleRefs(cards)).toEqual([])
+  })
+
+  it('names the one title a set covers', () =>
+  {
+    const show = [
+      raw('1', 'Show', { title: 'Inside Man', year: 2022, season: 'Cover' }),
+      raw('2', 'Show', { title: 'Inside Man', year: 2022, season: 1 }),
+      raw('3', 'Show', { title: 'Inside Man', season: 'Backdrop' }),
+    ]
+    expect(linkedTitleRefs(show)).toEqual([{ title: 'Inside Man', year: 2022 }])
+    expect(linkedTitleRefs([raw('1', 'Movie', { year: 1984 }), raw('2', 'Movie', { year: 2021 })])).toEqual([])
+    expect(linkedTitleRefs([])).toEqual([])
+  })
+
+  it('reads a media page card as the title browsed, except collection art', () =>
+  {
+    expect(cardTitleRefs(raw('1', 'Movie', { year: 2021 }))).toEqual([{ title: 'Dune', year: 2021 }])
+    expect(cardTitleRefs(raw('1', 'Collection', { title: 'Dune Collection' }))).toEqual([])
   })
 })
 
@@ -833,6 +907,36 @@ describe('ThePosterDB URL checks', () =>
   })
 })
 
+describe('PosterdbScraper.browseSets with a qualified Plex title', () =>
+{
+  it('keeps a show\'s posters when Plex adds the year to its title', async () =>
+  {
+    const SEARCH = searchUrl('Inside Man (2022)', 'shows')
+    const MEDIA = `${BASE}/posters/1131021`
+    const SET = `${BASE}/set/345155`
+    serve({
+      [SEARCH]: searchPage('Inside Man (2022)', [hit('1131021', 'Inside Man', 2022), hit('55404', 'Inside Man', 2013)]),
+      [MEDIA]: mediaPage([
+        { id: '1', caption: 'Inside Man (2022)', type: 'show', uploader: 'masonj', setId: '345154' },
+        { id: '2', caption: 'Inside Man (2022)', type: 'show', uploader: 'lloyd', setId: '345155', size: 2 },
+      ]),
+      [SET]: setPage('Inside Man (2022)', 'lloyd', [
+        { id: '2', caption: 'Inside Man (2022)', type: 'show', uploader: 'lloyd', setId: '345155', size: 2 },
+        { id: '3', caption: 'Inside Man (2022) - Season 1', type: 'show', uploader: 'lloyd', setId: '345155', size: 2 },
+      ]),
+    })
+    const scraper = new PosterdbScraper()
+    fakeBrowser(scraper, () => '')
+
+    const result = await scraper.browseSets('Inside Man (2022)', 2022, 'show')
+
+    expect(result.sets.map(s => s.posters.map(p => [p.season, p.isCollectionMember]))).toEqual([
+      [['Cover', undefined]],
+      [['Cover', undefined], [1, undefined]],
+    ])
+  })
+})
+
 describe('PosterdbScraper.browseSets across duplicate entries', () =>
 {
   const SEARCH = searchUrl('Marvel Cinematic Universe', 'collections')
@@ -925,6 +1029,61 @@ describe('PosterdbScraper.linkSets', () =>
     expect(sets.map(s => s.id)).toEqual(['4475'])
     expect(sets[0].posters.map(p => [p.title, p.isCollectionMember])).toEqual([['Marvel Cinematic Universe', undefined], ['Iron Man', undefined]])
     expect(requests(fetchMock, POSTER)).toBe(1)
+  })
+
+  it('treats a linked poster as the title it was linked to, however the site spells it', async () =>
+  {
+    const F4_POSTER = `${BASE}/poster/570486`
+    const F4_SET = `${BASE}/set/316699`
+    serve({
+      [F4_POSTER]: posterPage(F4_SET),
+      [F4_SET]: setPage('The Fantastic 4: First Steps (2025)', 'rotorpidgeon', [
+        { id: '570486', caption: 'The Fantastic 4: First Steps (2025)', uploader: 'rotorpidgeon', setId: '316699' },
+      ]),
+    })
+    const scraper = new PosterdbScraper()
+    fakeBrowser(scraper, () => '')
+
+    const sets = await scraper.linkSets(F4_POSTER, 'The Fantastic Four: First Steps', 2025, 'movie')
+
+    expect(sets[0].posters.map(p => [p.title, p.isCollectionMember])).toEqual([['The Fantastic 4: First Steps', undefined]])
+  })
+
+  it('anchors a poster link in a set spanning several titles to the linked poster', async () =>
+  {
+    const LINKED = `${BASE}/poster/901`
+    const SAGA = `${BASE}/set/900`
+    serve({
+      [LINKED]: posterPage(SAGA),
+      [SAGA]: setPage('Star Wars Saga', 'alice', [
+        { id: '901', caption: 'Star Wars: Episode IV - A New Hope (1977)', setId: '900', size: 2 },
+        { id: '902', caption: 'The Empire Strikes Back (1980)', setId: '900', size: 2 },
+      ]),
+    })
+    const scraper = new PosterdbScraper()
+    fakeBrowser(scraper, () => '')
+
+    const viaPoster = await scraper.linkSets(LINKED, 'Star Wars', 1977, 'movie')
+    expect(viaPoster[0].posters.map(p => p.isCollectionMember)).toEqual([undefined, true])
+    // The set page alone does not say which of its titles is meant.
+    const viaSet = await scraper.linkSets(SAGA, 'Star Wars', 1977, 'movie')
+    expect(viaSet[0].posters.map(p => p.isCollectionMember)).toEqual([true, true])
+  })
+
+  it('treats a linked set covering one title as that title', async () =>
+  {
+    const SINGLE = `${BASE}/set/910`
+    serve({
+      [SINGLE]: setPage('Star Wars: Episode IV - A New Hope', 'alice', [
+        { id: '911', caption: 'Star Wars: Episode IV - A New Hope (1977)', setId: '910', size: 2 },
+        { id: '912', caption: 'Star Wars: Episode IV - A New Hope (1977)', setId: '910', size: 2 },
+      ]),
+    })
+    const scraper = new PosterdbScraper()
+    fakeBrowser(scraper, () => '')
+
+    const sets = await scraper.linkSets(SINGLE, 'Star Wars', 1977, 'movie')
+    expect(sets[0].posters.map(p => p.isCollectionMember)).toEqual([undefined, undefined])
   })
 
   it('refuses a poster that is in no set, a profile, and pages it does not read', async () =>

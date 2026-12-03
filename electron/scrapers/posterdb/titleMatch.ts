@@ -15,14 +15,21 @@ const LETTER_FOLD: Record<string, string> = {
   ø: 'o', ß: 'ss', ł: 'l', æ: 'ae', œ: 'oe', đ: 'd', ð: 'd', þ: 'th', ı: 'i',
 }
 
+/** Number words a title may spell out where the other site uses digits. */
+const NUMBER_WORDS = new Map(
+  ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+    'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
+    .map((word, n) => [word, String(n)]),
+)
+
 /**
  * Folds a title down to something two sites can agree on: case, accents,
- * punctuation and "the/a/an" all vary between Plex and ThePosterDB.
+ * punctuation, "the/a/an", and number words ("The Fantastic Four" against
+ * "The Fantastic 4") all vary between Plex and ThePosterDB.
  *
  * @param s - Raw title.
  * @returns The comparable form.
  */
-
 export function normalizeTitle(s: string): string
 {
   return s
@@ -36,6 +43,9 @@ export function normalizeTitle(s: string): string
     // keeps a leading space and the article survives.
     .trim()
     .replace(/^(the|a|an) /, '')
+    .split(' ')
+    .map(word => NUMBER_WORDS.get(word) ?? word)
+    .join(' ')
 }
 
 /** One row of a ThePosterDB search result page. */

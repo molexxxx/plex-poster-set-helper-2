@@ -7,7 +7,7 @@ import type { PosterdbMediaType, PosterdbBrowseResult } from './posterdbTypes'
 import { BASE, posterdbPageUrl, posterdbUrlType, fetchHtml } from './posterdbSite'
 import { parseCards, cardsToPosters, MEDIA_PAGE_MARKER, isMediaPage, isMediaCard } from './cards'
 import { normalizeTitle, type SearchHit, isSearchPage, parseSearchHits, titleAliases, yearMatches, pickSearchHits } from './titleMatch'
-import { parentSetId, type SetStub, stubsFromCards, classifySetPosters, stubToSummary, parseSetPageTitle } from './setStubs'
+import { parentSetId, type SetStub, stubsFromCards, classifySetPosters, stubToSummary, parseSetPageTitle, cardTitleRefs, linkedTitleRefs } from './setStubs'
 import { AVATAR_WAIT_MS, clearAvatarCache, lookUpAvatars } from './avatars'
 
 /** Search section that lists a given media type. */
@@ -446,7 +446,9 @@ export class PosterdbScraper extends BaseScraper
    * seasons, backdrops and collection siblings come through - a media page
    * only ever shows one poster per set. Duplicate pages are merged, the
    * fullest first, so a title whose newest entry is an empty shell still
-   * shows everything the site has.
+   * shows everything the site has. Every card on a media page is the title
+   * browsed, so the name it carries counts as that title however the site
+   * spells it.
    *
    * @param mediaIds - The media pages, best first.
    * @param title - Plex title the posters are classified against.
@@ -491,9 +493,10 @@ export class PosterdbScraper extends BaseScraper
     {
       // A one-poster set is fully described by the card we already have, so the
       // common movie case costs no extra page loads at all.
+      const sameAs = cardTitleRefs(stub.card)
       if (stub.size <= 1)
       {
-        const posters = classifySetPosters(cardsToPosters([stub.card]), title, year, type)
+        const posters = classifySetPosters(cardsToPosters([stub.card]), title, year, type, sameAs)
         return stubToSummary(stub, posters, stub.card.title, type)
       }
       if (this._aborted) return null
@@ -503,7 +506,7 @@ export class PosterdbScraper extends BaseScraper
         name: parseSetPageTitle($('title').first().text()),
       }))
       if (!parsed?.cards.length) return null
-      const posters = classifySetPosters(cardsToPosters(parsed.cards), title, year, type)
+      const posters = classifySetPosters(cardsToPosters(parsed.cards), title, year, type, sameAs)
       return stubToSummary(stub, posters, parsed.name || stub.card.title, type)
     })
 
@@ -551,7 +554,7 @@ export class PosterdbScraper extends BaseScraper
         const setId = await this._loadPage(url, 'a[title="View Set Page"], #main_poster_container, div.overlay[data-poster-id]', parentSetId)
         if (setId === null) throw new Error('The poster page could not be read')
         if (!setId) throw new Error('This poster is not part of a set; link a set or a title page instead')
-        const set = await this._linkSet(setId, title, year, type)
+        const set = await this._linkSet(setId, title, year, type, /\/poster\/(\d+)/.exec(url)?.[1])
         return set ? [set] : []
       }
       case 'media':
@@ -570,10 +573,11 @@ export class PosterdbScraper extends BaseScraper
    * @param title - Plex title the posters are classified against.
    * @param year - Its release year, when known.
    * @param type - Movie, show, or collection.
+   * @param posterId - The poster the user linked, when the link was a poster page.
    * @returns The summary, or null when the set has no movie, show, or collection posters.
    * @throws When the page cannot be read.
    */
-  private async _linkSet(setId: string, title: string, year: number | undefined, type: PosterdbMediaType): Promise<PosterSetSummary | null>
+  private async _linkSet(setId: string, title: string, year: number | undefined, type: PosterdbMediaType, posterId?: string): Promise<PosterSetSummary | null>
   {
     const parsed = await this._loadPage(`${BASE}/set/${setId}`, 'div.overlay[data-poster-id]', $ => ({
       cards: parseCards($).filter(isMediaCard),
@@ -583,7 +587,7 @@ export class PosterdbScraper extends BaseScraper
     if (!parsed.cards.length) return null
     const stub: SetStub = stubsFromCards(parsed.cards).find(s => s.setId === setId)
       ?? { setId, uploader: parsed.cards[0].uploader ?? 'Unknown', size: parsed.cards.length, card: parsed.cards[0] }
-    const posters = classifySetPosters(cardsToPosters(parsed.cards), title, year, type)
+    const posters = classifySetPosters(cardsToPosters(parsed.cards), title, year, type, linkedTitleRefs(parsed.cards, posterId))
     const summary = stubToSummary(stub, posters, parsed.name || stub.card.title, type)
     const avatars = lookUpAvatars([summary.uploader])
     await waitAtMost(avatars.done, AVATAR_WAIT_MS)

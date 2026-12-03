@@ -4,7 +4,7 @@ import type { PosterInfo, PosterSetSummary } from '../../ipc/types'
 import type { PosterdbMediaType } from './posterdbTypes'
 import { BASE, posterAssetUrl } from './posterdbSite'
 import type { RawCard } from './cards'
-import { normalizeTitle } from './titleMatch'
+import { normalizeTitle, titleAliases } from './titleMatch'
 
 /**
  * Reads the set a poster page belongs to.
@@ -55,15 +55,27 @@ export function stubsFromCards(cards: RawCard[]): SetStub[]
   return [...stubs.values()]
 }
 
+/** A title as ThePosterDB names it on one of its posters. */
+export interface TitleRef
+{
+  title: string
+  year?: number
+}
+
 /**
  * Tags a set's posters relative to the title being browsed, mirroring how the
  * MediUX boxset browse classifies them: art for the collection object itself,
- * posters for *this* title, and posters for the other movies in the set.
+ * posters for *this* title, and posters for the other movies in the set. A
+ * poster is this title's when it carries any form of the Plex title
+ * ("Inside Man (2022)" is "Inside Man" on the site), or when it names one of
+ * `sameAs`: titles known to be this one however the site spells them.
  *
  * @param posters - Every poster on the set page.
  * @param title - Title being browsed.
  * @param year - Its release year, when known.
  * @param type - What kind of item is being browsed.
+ * @param sameAs - Site titles that are the browsed title: the media page the
+ *   set was found on, or the poster or set the user linked.
  * @returns The same posters with isCollection/isCollectionMember settled.
  */
 export function classifySetPosters(
@@ -71,20 +83,58 @@ export function classifySetPosters(
   title: string,
   year: number | undefined,
   type: PosterdbMediaType,
+  sameAs: TitleRef[] = [],
 ): PosterInfo[]
 {
-  const want = normalizeTitle(title)
+  const wants = new Set(titleAliases(title, type))
+  const refs = sameAs.map(r => ({ name: normalizeTitle(r.title), year: r.year }))
+  const isThisTitle = (p: PosterInfo) =>
+  {
+    const name = normalizeTitle(p.title)
+    if (wants.has(name) && (p.year == null || year == null || Math.abs(p.year - year) <= 1)) return true
+    return refs.some(r => r.name === name && (r.year == null || p.year == null || r.year === p.year))
+  }
   return posters.map(p =>
   {
     // cardsToPosters already flags collection art from the card's media type.
     if (p.isCollection) return p
-    const sameTitle = normalizeTitle(p.title) === want
-      && (p.year == null || year == null || Math.abs(p.year - year) <= 1)
     // Browsing a Plex Collection: every movie poster in the set is a member.
     // Browsing a title: anything that isn't this title belongs to a sibling.
-    if (type === 'collection' || !sameTitle) return { ...p, isCollectionMember: true }
+    if (type === 'collection' || !isThisTitle(p)) return { ...p, isCollectionMember: true }
     return p
   })
+}
+
+/**
+ * The site title a linked set stands for. A poster link names it directly;
+ * a set link names it when every movie or show poster in the set is for one
+ * title. Either way the user has said that title is the item they linked it
+ * to, so it counts however differently the two sites spell it. A remake
+ * shares its original's name, so one name under two years is two titles.
+ *
+ * @param cards - Movie, show, and collection cards from the set page.
+ * @param posterId - The linked poster, for a poster link.
+ * @returns The title, or none for a set spanning several titles.
+ */
+export function linkedTitleRefs(cards: RawCard[], posterId?: string): TitleRef[]
+{
+  const titled = cards.filter(c => !/collection/i.test(c.mediaType))
+  const linked = posterId ? titled.find(c => c.posterId === posterId) : undefined
+  if (linked) return [{ title: linked.title, year: linked.year }]
+  if (!titled.length || new Set(titled.map(c => normalizeTitle(c.title))).size > 1) return []
+  const years = new Set(titled.flatMap(c => (c.year == null ? [] : [c.year])))
+  return years.size > 1 ? [] : [{ title: titled[0].title, year: [...years][0] }]
+}
+
+/**
+ * The site title a media-page card stands for, which is the title browsed.
+ *
+ * @param card - A card read from the title's own media page.
+ * @returns The title, or none for collection art.
+ */
+export function cardTitleRefs(card: RawCard): TitleRef[]
+{
+  return /collection/i.test(card.mediaType) ? [] : [{ title: card.title, year: card.year }]
 }
 
 /**
