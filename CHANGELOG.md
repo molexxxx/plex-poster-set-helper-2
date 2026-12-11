@@ -4,6 +4,20 @@ Release notes for Plex Poster Set Helper 2. The Build & Release workflow reads t
 section whose heading matches the pushed tag and uses it as the GitHub release body,
 so keep each version under its own `## What's new in vX.Y.Z` heading.
 
+## What's new in v2.19.1
+
+### MediUX works again after its move to mediux.io
+MediUX moved from mediux.pro to mediux.io, and the old address stopped serving set pages: every MediUX search, linked set, and creator sync came back empty, with an HTTP 403 in the log. The app now reads MediUX through its new public API instead of loading its web pages.
+
+- The sets panel, the Creators view, scheduled jobs, and Manual Import show the same sets as before, with posters, season posters, title cards, backdrops, download counts, and creator avatars.
+- Links at the old mediux.pro address keep working. On start, the app moves saved schedule links and linked sets to mediux.io and loads applied-art thumbnails from MediUX's new image host. Art applied before the move still shows as applied, and jobs that only apply new artwork don't apply it again.
+- A title's MediUX sets load in a second or two, where the old pages could take most of a minute for a title nobody had opened lately.
+- Creator catalogs read much faster and use far less memory: about a minute and a half for a creator with nearly 1,900 sets, down from 5 to 8 minutes. Checking a creator for new sets takes a handful of small requests. Each followed creator's catalog is read again once, because the cached copy points at MediUX's old image host.
+- A creator's sets now match your library by TMDB ID instead of by title and year.
+- Links in MediUX's new forms work wherever the old ones did: creator links (`/users/name`) in the Creators follow box, the command palette, and scheduled jobs, and set, boxset, and title pages everywhere else. A collection page (`/collections/123`) can now be linked to a title too.
+- If MediUX limits requests, the app waits the time MediUX asks for, and a creator catalog read that stops resumes where it left off.
+- MediUX no longer needs the hidden browser. It is still used for ThePosterDB pages that need one.
+
 ## What's new in v2.19.0
 
 ### Sync a creator's movies, TV shows, or collections only
