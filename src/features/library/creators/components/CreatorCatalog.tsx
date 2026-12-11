@@ -8,7 +8,7 @@ import Pager from '../../../../components/ui/Pager'
 import type { ScheduledJob } from '../../../../../electron/ipc/types'
 import { ALL_TYPES, type FileType } from '../../../../utils/posterGroups'
 import type { CreatorState } from '../../../../utils/creatorPrefs'
-import type { AppliedIndex } from '../../../../utils/appliedTracker'
+import { appliedUrlKey, type AppliedIndex } from '../../../../utils/appliedTracker'
 import { describeArtworkTypes } from '../../../../../electron/services/schedule/artworkTypes'
 import type { ScheduleCoverage } from '../../../../../electron/services/schedule/coverage'
 import { useAppContext } from '../../../../app/AppContext'
@@ -289,7 +289,7 @@ export default function CreatorCatalog({ username, creator, appliedIdx, jobs, co
                   set={set}
                   poster={poster}
                   state={st}
-                  applied={st?.status === 'done' || appliedIdx.posterUrls.has(poster.url)}
+                  applied={st?.status === 'done' || appliedIdx.posterUrls.has(appliedUrlKey(poster.url))}
                   onOpen={() => setFileLightbox(i)}
                   onApply={() => void applySingle(set, poster)}
                 />

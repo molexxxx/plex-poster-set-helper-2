@@ -1,5 +1,8 @@
 import type { AppliedRecord } from '../../electron/ipc/types'
+import { appliedUrlKey } from '../../electron/services/schedule/appliedArt'
 import { setKey } from './posterGroups'
+
+export { appliedUrlKey }
 
 /** Identity of the set a record came from, or null for manual uploads. */
 function recordSetKey(r: AppliedRecord): string | null {
@@ -63,11 +66,11 @@ export interface AppliedIndex {
   setKeys: Set<string>
   /** Any title (title|year) that has custom art, regardless of set/source. */
   titles: Set<string>
-  /** Exact poster image URLs ever applied. */
+  /** Every poster image ever applied, by appliedUrlKey(); look posters up with that key, not their raw URL. */
   posterUrls: Set<string>
   /** itemKey to the current set's setKey() (latest applied). */
   currentByItem: Map<string, string>
-  /** Poster URLs belonging to the current set per item. */
+  /** Poster images belonging to the current set per item, by appliedUrlKey(). */
   currentPosterUrls: Set<string>
 }
 
@@ -93,13 +96,13 @@ export async function loadAppliedIndex(): Promise<AppliedIndex> {
   for (const [item, r] of latestPerItem) {
     const key = recordSetKey(r)
     if (key) currentByItem.set(item, key)
-    for (const u of r.posterUrls ?? []) currentPosterUrls.add(u)
+    for (const u of r.posterUrls ?? []) currentPosterUrls.add(appliedUrlKey(u))
   }
 
   return {
     setKeys: new Set(recs.map(recordSetKey).filter((k): k is string => k !== null)),
     titles: new Set(recs.map(r => appliedKey(r.title, r.year))),
-    posterUrls: new Set(recs.flatMap(r => r.posterUrls ?? [])),
+    posterUrls: new Set(recs.flatMap(r => r.posterUrls ?? []).map(appliedUrlKey)),
     currentByItem,
     currentPosterUrls,
   }

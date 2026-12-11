@@ -184,14 +184,12 @@ export const handlers = {
     },
     userSets: async (req: UserSetsReq): Promise<UserSetsRes> => {
       try {
-        // MediUX no longer paginates cumulatively, so crawl every page and dedupe
-        // to get the creator's full catalog instead of just the first ~24 sets.
         const { sets, capped } = await ScraperFactory.browseMediuxUserAll(req.username)
         // Bound Plex lookups - a large creator can return thousands of sets, and
         // an unbounded Promise.all would fire that many concurrent Plex queries.
         const resolved = await mapPool(sets, 8, async s => {
-          if (!s.title) return s
-          const match = await PlexService.findInLibrary({ title: s.title, year: s.year, libraries: [], type: s.mediaType })
+          if (!s.title || !s.tmdbId) return s
+          const match = await PlexService.findInLibrary({ title: s.title, year: s.year, libraries: [], type: s.mediaType, tmdbId: s.tmdbId })
           return match ? { ...s, matchedKey: match.key, matchedType: match.type as 'movie' | 'show' } : s
         })
         return { username: req.username, sets: resolved, page: 1, hasMore: false, capped }

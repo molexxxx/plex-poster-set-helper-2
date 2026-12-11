@@ -6,6 +6,7 @@ import { errorMessage } from '../../../../utils/errorMessage'
 import { artworkOverride } from '../../../../../electron/services/schedule/artworkTypes'
 import { planQuickSync } from '../../../../../electron/services/schedule/quickSync'
 import { scheduleCoverage } from '../../../../../electron/services/schedule/coverage'
+import { mediuxSetUrl } from '../../../../../electron/scrapers/mediux/mediuxSite'
 import { useAppContext } from '../../../../app/AppContext'
 import { useNavStore } from '../../../../app/navStore'
 
@@ -46,7 +47,7 @@ export function useSetSchedule(item: LibraryItem, types: Set<FileType>, settings
     try
     {
       const plan = planQuickSync(await window.api.scheduler.list(), {
-        urls: [s.setUrl ?? `https://mediux.pro/sets/${s.id}`],
+        urls: [s.setUrl ?? mediuxSetUrl(s.id)],
         name: `${item.title}${item.year ? ` (${item.year})` : ''} - ${s.setName}`,
         cronExpr: quickCron,
         // Creator-wide syncs are MediUX feeds; a ThePosterDB uploader has none.

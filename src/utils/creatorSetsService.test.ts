@@ -11,7 +11,7 @@ const dir = vi.hoisted(() => {
 })
 
 vi.mock('../../electron/scrapers/scraperFactory', () => ({
-  ScraperFactory: { browseMediuxUser: vi.fn(), browseMediuxUserAll: vi.fn() },
+  ScraperFactory: { mediuxUserChanges: vi.fn(), browseMediuxUserAll: vi.fn() },
 }))
 
 vi.mock('../../electron/services/plex/plexService', () => ({
@@ -77,19 +77,14 @@ describe('CreatorSetsService.catalog', () =>
     crawlReturns([userSet('1', 'd1'), userSet('2', 'd2')])
     await CreatorSetsService.catalog('Alice')
 
-    // Page 1 carries an updated set and a brand-new one; page 2 only repeats
-    // cached sets, so the walk stops there instead of reading the whole catalog.
-    vi.mocked(ScraperFactory.browseMediuxUser).mockImplementation(async (_user, page) =>
-    {
-      if (page === 1) return [userSet('1', 'd1-updated'), userSet('2', 'd2'), userSet('3', 'd3')]
-      if (page === 2) return [userSet('2', 'd2')]
-      return []
-    })
+    vi.mocked(ScraperFactory.mediuxUserChanges).mockResolvedValue([userSet('1', 'd1-updated'), userSet('3', 'd3')])
 
     const { sets } = await CreatorSetsService.catalog('Alice', 0)
 
     expect(ScraperFactory.browseMediuxUserAll).toHaveBeenCalledOnce()
-    expect(vi.mocked(ScraperFactory.browseMediuxUser).mock.calls.map(c => c[1])).toEqual([1, 2])
+    expect(ScraperFactory.mediuxUserChanges).toHaveBeenCalledOnce()
+    const known = vi.mocked(ScraperFactory.mediuxUserChanges).mock.calls[0][1]
+    expect([...known.entries()]).toEqual([['1', 'd1'], ['2', 'd2']])
     expect(sets.map(s => [s.id, s.dateUpdated])).toEqual([['1', 'd1-updated'], ['3', 'd3'], ['2', 'd2']])
   })
 
@@ -101,7 +96,7 @@ describe('CreatorSetsService.catalog', () =>
     await CreatorSetsService.catalog('Alice')
 
     expect(ScraperFactory.browseMediuxUserAll).toHaveBeenCalledOnce()
-    expect(ScraperFactory.browseMediuxUser).not.toHaveBeenCalled()
+    expect(ScraperFactory.mediuxUserChanges).not.toHaveBeenCalled()
   })
 
   it('serves a catalog cached by this version from disk without crawling', async () =>
@@ -257,8 +252,7 @@ describe('CreatorSetsService revisions and checks', () =>
     crawlReturns([userSet('1', 'd1'), userSet('2', 'd2')])
     await CreatorSetsService.catalog('Alice')
     const before = CreatorSetsService.start('Alice').rev
-    vi.mocked(ScraperFactory.browseMediuxUser).mockImplementation(async (_user, page) =>
-      page === 1 ? [userSet('3', 'd3'), userSet('1', 'd1'), userSet('2', 'd2')] : [])
+    vi.mocked(ScraperFactory.mediuxUserChanges).mockResolvedValue([userSet('3', 'd3')])
 
     CreatorSetsService.check('Alice')
     const { sets } = await CreatorSetsService.catalog('Alice')
@@ -275,7 +269,7 @@ describe('CreatorSetsService revisions and checks', () =>
     crawlReturns([userSet('1', 'd1')])
     await CreatorSetsService.catalog('Alice')
     const before = CreatorSetsService.start('Alice').rev
-    vi.mocked(ScraperFactory.browseMediuxUser).mockImplementation(async () => [userSet('1', 'd1')])
+    vi.mocked(ScraperFactory.mediuxUserChanges).mockResolvedValue([])
 
     CreatorSetsService.check('Alice')
     await CreatorSetsService.catalog('Alice')

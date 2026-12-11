@@ -29,7 +29,7 @@ const { LinkedSetsService, normalizeLink } = await import('../../electron/servic
 
 const item: LinkedItemRef = { key: '42', type: 'collection', title: 'Marvel Cinematic Universe' }
 const SET = 'https://theposterdb.com/set/4475'
-const MEDIUX = 'https://mediux.pro/sets/9'
+const MEDIUX = 'https://mediux.io/sets/9'
 
 function summary(id: string, source: PosterSetSummary['source'] = 'posterdb'): PosterSetSummary
 {
@@ -50,6 +50,7 @@ describe('normalizeLink', () =>
   {
     expect(normalizeLink('  theposterdb.com/set/4475/?ref=x#top ')).toBe(SET)
     expect(normalizeLink('http://mediux.pro/sets/9')).toBe(MEDIUX)
+    expect(normalizeLink('www.mediux.io/sets/9/?ref=x')).toBe(MEDIUX)
   })
 
   it('rejects text that is not a link', () =>

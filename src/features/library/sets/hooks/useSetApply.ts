@@ -4,7 +4,7 @@ import {
   collectionName, defaultSetApplyScope, memberKey, moviesInLibrary, posterFileType, resolveVariants, setKey,
   type ApplyContext, type FileType, type SetApplyScope,
 } from '../../../../utils/posterGroups'
-import { appliedKey, loadAppliedIndex, recordAppliedBatch, type AppliedIndex } from '../../../../utils/appliedTracker'
+import { appliedKey, appliedUrlKey, loadAppliedIndex, recordAppliedBatch, type AppliedIndex } from '../../../../utils/appliedTracker'
 import { errorMessage } from '../../../../utils/errorMessage'
 import { applyError, applyPosters, type ApplyState } from '../../libraryShared'
 import { matchCollectionChild, nothingToApplyReason } from '../setsPanelUtils'
@@ -188,7 +188,7 @@ export function useSetApply({ item, types, memberInLib, collectionInPlex, collec
       if (records.length > 0)
       {
         historyError = await recordAppliedBatch(records).then(() => undefined, (err: unknown) => errorMessage(err))
-        const appliedUrls = records.flatMap(r => r.posterUrls ?? [])
+        const appliedUrls = records.flatMap(r => r.posterUrls ?? []).map(appliedUrlKey)
         setAppliedIdx(prev => ({
           setKeys: new Set(prev.setKeys).add(sKey),
           titles: prev.titles,
@@ -321,7 +321,7 @@ export function useSetApply({ item, types, memberInLib, collectionInPlex, collec
     if (records.length > 0)
     {
       historyError = await recordAppliedBatch(records).then(() => undefined, (err: unknown) => errorMessage(err))
-      const appliedUrls = records.flatMap(r => r.posterUrls ?? [])
+      const appliedUrls = records.flatMap(r => r.posterUrls ?? []).map(appliedUrlKey)
       setAppliedIdx(prev => ({
         setKeys: new Set(prev.setKeys).add(sKey),
         titles: new Set([...prev.titles, ...records.map(r => appliedKey(r.title, r.year))]),

@@ -1,5 +1,6 @@
 import type { AppliedRecord, LibraryArtFilter, PosterInfo } from '../../ipc/types'
 import { coverageKey, recordCoverageKey, type ScheduleCoverage } from './coverage'
+import { mediuxAssetId } from '../../scrapers/mediux/mediuxSite'
 
 /** Applied-poster history entries kept in config. */
 export const MAX_APPLIED_RECORDS = 2000
@@ -85,10 +86,25 @@ export function artFilterMatches(filter: LibraryArtFilter, records: AppliedRecor
 }
 
 /**
- * Collects every image URL ever applied to each Plex item.
+ * Identifies the image behind an applied-poster URL. MediUX artwork is keyed
+ * by its id, so a poster recorded from api.mediux.pro before the site moved
+ * is recognized as the same file at its img.mediux.io address. Any other
+ * image is keyed by its URL.
+ *
+ * @param url - Image URL from a poster or an applied record.
+ * @returns The key to compare applied images by.
+ */
+export function appliedUrlKey(url: string): string
+{
+  const id = mediuxAssetId(url)
+  return id ? `mediux:${id}` : url
+}
+
+/**
+ * Collects every image ever applied to each Plex item.
  *
  * @param records - Applied-poster history.
- * @returns Item key to applied image URLs.
+ * @returns Item key to the {@link appliedUrlKey} of each applied image.
  */
 export function appliedUrlIndex(records: AppliedRecord[]): Map<string, Set<string>>
 {
@@ -101,7 +117,7 @@ export function appliedUrlIndex(records: AppliedRecord[]): Map<string, Set<strin
       urls = new Set()
       index.set(r.itemKey, urls)
     }
-    for (const u of r.posterUrls ?? []) urls.add(u)
+    for (const u of r.posterUrls ?? []) urls.add(appliedUrlKey(u))
   }
   return index
 }

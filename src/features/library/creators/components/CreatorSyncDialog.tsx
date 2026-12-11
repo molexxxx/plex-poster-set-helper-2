@@ -14,6 +14,7 @@ import {
   QUICK_SCHEDULES, describeQuickSync, planQuickSync, type QuickSyncRequest,
 } from '../../../../../electron/services/schedule/quickSync'
 import { artworkOverride } from '../../../../../electron/services/schedule/artworkTypes'
+import { mediuxSetUrl } from '../../../../../electron/scrapers/mediux/mediuxSite'
 import { MEDIA_KINDS, mediaKindsHelp, mediaKindsOverride } from '../../../../../electron/services/schedule/mediaKinds'
 import { creatorSyncUrl } from '../../../../../electron/services/schedule/coverage'
 import { describeCron } from '../../../../../electron/services/schedule/cronText'
@@ -67,7 +68,7 @@ export default function CreatorSyncDialog({ open, username, scope, jobs, matched
 
   const request = useMemo<QuickSyncRequest>(() =>
   {
-    const urls = scope.kind === 'creator' ? [creatorSyncUrl(username)] : scope.sets.map(s => `https://mediux.pro/sets/${s.id}`)
+    const urls = scope.kind === 'creator' ? [creatorSyncUrl(username)] : scope.sets.map(s => mediuxSetUrl(s.id))
     const count = scope.kind === 'sets' ? scope.sets.length : 0
     return {
       urls,

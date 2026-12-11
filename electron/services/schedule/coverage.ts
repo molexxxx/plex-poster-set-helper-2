@@ -1,46 +1,41 @@
 import type { AppliedRecord, ScheduledJob } from '../../ipc/types'
+import { mediuxCreatorUrl, parseMediuxLink } from '../../scrapers/mediux/mediuxSite'
 
 /**
  * Feed URL that syncs every set a MediUX creator publishes.
  *
  * @param username - MediUX username.
- * @returns The creator's sets URL.
+ * @returns The creator's page URL.
  */
 export function creatorSyncUrl(username: string): string
 {
-  return `https://mediux.pro/user/${username}/sets`
+  return mediuxCreatorUrl(username)
 }
 
 /**
- * Reads the creator from a MediUX user URL.
+ * Reads the creator from a MediUX creator URL, at the site's current or
+ * former address.
  *
  * @param url - URL to inspect.
  * @returns The lowercased username, or null for other URLs.
  */
 export function creatorOfUrl(url: string): string | null
 {
-  const m = /mediux\.pro\/user\/([^/?#]+)/i.exec(url)
-  if (!m) return null
-  try
-  {
-    return decodeURIComponent(m[1]).toLowerCase()
-  }
-  catch
-  {
-    return m[1].toLowerCase()
-  }
+  const link = parseMediuxLink(url)
+  return link?.kind === 'creator' ? link.username : null
 }
 
 /**
- * Reads the set id from a MediUX set URL.
+ * Reads the set id from a MediUX set URL, at the site's current or former
+ * address.
  *
  * @param url - URL to inspect.
  * @returns The numeric set id, or null for other URLs.
  */
 export function mediuxSetId(url: string): string | null
 {
-  const m = /mediux\.pro\/sets\/(\d+)/i.exec(url)
-  return m ? m[1] : null
+  const link = parseMediuxLink(url)
+  return link?.kind === 'set' ? link.id : null
 }
 
 /**

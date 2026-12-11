@@ -55,7 +55,7 @@ export default function LinksSection({ draft, nameRef }: LinksSectionProps)
               return m ? `${m[1]} (${setCount} ${setCount === 1 ? 'set' : 'sets'})` : prev
             })
           }}
-          placeholder={'https://mediux.pro/sets/...\nhttps://mediux.pro/user/<creator>/sets\nhttps://theposterdb.com/set/...'}
+          placeholder={'https://mediux.io/sets/...\nhttps://mediux.io/users/<creator>\nhttps://theposterdb.com/set/...'}
           rows={5}
           spellCheck={false}
         />
@@ -69,7 +69,7 @@ export default function LinksSection({ draft, nameRef }: LinksSectionProps)
           <p className={styles.fieldError} role="alert">
             <AlertCircle size={13} aria-hidden />
             <span>
-              Only theposterdb.com and mediux.pro links work here:{' '}
+              Only theposterdb.com and mediux.io links work here:{' '}
               {urlInfo.unsupported.slice(0, 3).join(', ')}
               {urlInfo.unsupported.length > 3 && ` and ${urlInfo.unsupported.length - 3} more`}
             </span>

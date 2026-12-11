@@ -671,8 +671,8 @@ export interface PosterSetSummary {
   /** Detected from the set's files (title cards/seasons imply a show). */
   mediaType?: 'movie' | 'show'
   /**
-   * MediUX title browsing only: downloads summed over the set's files. Creator
-   * and collection listings carry no count, and neither does ThePosterDB.
+   * MediUX only: all-time downloads of the set's files, as MediUX counts them
+   * (refreshed daily). ThePosterDB carries no count.
    */
   downloads?: number
   /**
@@ -705,7 +705,7 @@ export interface LinkedSetsReq {
 
 export interface LinkSetReq {
   item: LinkedItemRef
-  /** A MediUX set, boxset, movie, or show page, or a ThePosterDB set, poster, or title page. */
+  /** A MediUX set, boxset, movie, show, or collection page, or a ThePosterDB set, poster, or title page. */
   url: string
 }
 
@@ -760,9 +760,12 @@ export interface CollectionSetsReq {
 
 /** A set from a creator's page, with library-match info resolved. */
 export interface MediuxUserSet extends PosterSetSummary {
-  /** Parsed media title (for matching). */
+  /** Title of the show, movie, or collection the set is for (for matching). */
   title: string
   year?: number
+  /** TMDB id of the show or movie. A collection set has none: its art is matched to a Plex collection and its member movies when applied. */
+  tmdbId?: string
+  /** When the set last changed, as the creator's catalog lists it. */
   dateUpdated?: string
   /** Plex ratingKey if this title is in the library. */
   matchedKey?: string
@@ -772,10 +775,9 @@ export interface MediuxUserSet extends PosterSetSummary {
 export interface UserSetsReq {
   username: string
   /**
-   * 1-based page for a single-page fetch. The library:userSets handler now
+   * 1-based catalog page for a single-page fetch. The library:userSets handler
    * crawls the creator's whole catalog regardless of this value; it's kept for
-   * single-page callers. MediUX pages are a ~24-set window (+12 new/page), not
-   * cumulative.
+   * single-page callers.
    */
   page?: number
   /** Revision of the catalog the caller already holds; an unchanged catalog comes back without its sets. */
@@ -837,7 +839,7 @@ export interface UserSetsChunk {
   sets: MediuxUserSet[]
   /** Total sets buffered so far (across all chunks). */
   collected: number
-  /** Highest MediUX page reached so far. */
+  /** Highest catalog page read so far. */
   page: number
   /** The crawl has finished (settled, capped, or errored). */
   done: boolean

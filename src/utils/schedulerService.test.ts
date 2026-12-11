@@ -57,7 +57,7 @@ const { CreatorSetsService } = await import('../../electron/services/creatorSets
 const { ScraperFactory } = await import('../../electron/scrapers/scraperFactory')
 const { appEvents } = await import('../../electron/runtime/events')
 
-const SET_URL = 'https://mediux.pro/sets/100'
+const SET_URL = 'https://mediux.io/sets/100'
 const SHOW = { key: '10', title: 'Show', year: 2020, type: 'show', libraryTitle: 'TV Shows' }
 
 function poster(url: string, extra: Partial<PosterInfo> = {}): PosterInfo

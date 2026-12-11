@@ -1,5 +1,6 @@
 import type { ScheduledJob } from '../../ipc/types'
 import { classifyUrl } from '../../scrapers/urlSource'
+import { canonicalMediuxUrl } from '../../scrapers/mediux/mediuxSite'
 import { nextCronRuns, cronExpressionError } from './cron'
 import { parseArtworkTypes } from './artworkTypes'
 import { MEDIA_KINDS, parseMediaKinds } from './mediaKinds'
@@ -47,14 +48,15 @@ export function withNextRun(jobs: ScheduledJob[], now: Date): ScheduledJob[]
 
 /**
  * Comparison key for URLs: case, scheme, a leading www., and trailing slashes
- * are ignored.
+ * are ignored, and a MediUX link at the site's former mediux.pro address
+ * compares equal to the same page on mediux.io.
  *
  * @param url - URL to normalize.
  * @returns The comparison key.
  */
 export function urlKey(url: string): string
 {
-  const key = url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
+  const key = (canonicalMediuxUrl(url.trim()) ?? url).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
   let end = key.length
   while (end > 0 && key[end - 1] === '/') end--
   return key.slice(0, end)
@@ -129,9 +131,11 @@ export function normalizeJob(input: unknown, existing: ScheduledJob | undefined,
   if (name.length > MAX_NAME_LENGTH) throw new ScheduleValidationError(`Job names are limited to ${MAX_NAME_LENGTH} characters`)
 
   const urlInput = Array.isArray(raw.urls) ? raw.urls.filter((u): u is string => typeof u === 'string') : []
-  const { urls, unsupported } = analyzeUrls(urlInput)
+  const analyzed = analyzeUrls(urlInput)
+  const unsupported = analyzed.unsupported
+  const urls = analyzed.urls.map(u => canonicalMediuxUrl(u) ?? u)
   if (!urls.length) throw new ScheduleValidationError('Add at least one ThePosterDB or MediUX URL')
-  if (unsupported.length) throw new ScheduleValidationError(`Unsupported URL: ${unsupported[0]} (use theposterdb.com or mediux.pro links)`)
+  if (unsupported.length) throw new ScheduleValidationError(`Unsupported URL: ${unsupported[0]} (use theposterdb.com or mediux.io links)`)
 
   const cronExpr = typeof raw.cronExpr === 'string' ? raw.cronExpr.trim().replace(/\s+/g, ' ') : ''
   const cronError = cronExpressionError(cronExpr, options.now)

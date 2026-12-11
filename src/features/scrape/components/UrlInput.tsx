@@ -9,7 +9,7 @@ import styles from './UrlInput.module.css'
 /** Artwork sources users paste links from - opened in the browser on request. */
 const SOURCES = [
   { label: 'ThePosterDB', url: 'https://theposterdb.com' },
-  { label: 'MediUX',      url: 'https://mediux.pro' },
+  { label: 'MediUX',      url: 'https://mediux.io' },
 ] as const
 
 
@@ -70,7 +70,7 @@ export default function UrlInput({ disabled, onAdd }: UrlInputProps)
         value={inputValue}
         onChange={e => setInputValue(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={'https://theposterdb.com/set/12345\nhttps://mediux.pro/sets/67890\nhttps://mediux.pro/boxsets/3722\n…'}
+        placeholder={'https://theposterdb.com/set/12345\nhttps://mediux.io/sets/67890\nhttps://mediux.io/boxsets/3722\n…'}
         rows={4}
         disabled={disabled}
         spellCheck={false}

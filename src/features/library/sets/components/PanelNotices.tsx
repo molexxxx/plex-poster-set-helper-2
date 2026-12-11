@@ -9,7 +9,7 @@ import shared from '../../libraryShared.module.css'
 import styles from './PanelNotices.module.css'
 
 /** Added to the searching notice once MediUX has run long. */
-const SLOW_MEDIUX_NOTE = 'MediUX can take up to a minute for a title it has not served lately.'
+const SLOW_MEDIUX_NOTE = 'MediUX is taking longer than usual to answer.'
 
 interface PanelNoticesProps
 {

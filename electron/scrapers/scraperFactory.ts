@@ -10,6 +10,7 @@ import { createInFlight } from '../services/inFlight'
 import { readableError } from '../services/readableError'
 import type { ArtworkType, PosterInfo, PosterSetSummary, ScrapeProgress } from '../ipc/types'
 import { classifyUrl, type ScraperSource } from './urlSource'
+import { parseMediuxLink } from './mediux/mediuxSite'
 import { posterKind } from '../services/schedule/artworkTypes'
 
 export { classifyUrl, type ScraperSource }
@@ -82,7 +83,7 @@ export const ScraperFactory = {
     if (source === 'unknown')
     {
       Logger.warn('ScraperFactory', `Unknown URL source: ${url}`)
-      onProgress({ url, status: 'error', error: 'Unsupported URL (must be theposterdb.com or mediux.pro)', workerId })
+      onProgress({ url, status: 'error', error: 'Unsupported URL (must be theposterdb.com or mediux.io)', workerId })
       return []
     }
 
@@ -243,7 +244,7 @@ export const ScraperFactory = {
   /**
    * Reads the sets behind a MediUX link the user attached to a title.
    *
-   * @param url - Set, boxset, movie, or show page link.
+   * @param url - Set, boxset, movie, show, or collection page link.
    * @returns The sets; throws with the reason when the link cannot be used.
    */
   async linkMediux(url: string): Promise<PosterSetSummary[]>
@@ -276,12 +277,12 @@ export const ScraperFactory = {
   },
 
   /**
-   * Lists one page of a MediUX creator's sets (a ~24-set window, +12 new/page).
+   * Lists one page of a MediUX creator's catalog (up to 50 sets of one kind).
    *
    * @param username - Creator to browse.
-   * @param page - 1-based page; not cumulative. Use browseMediuxUserAll for the
-   *   full catalog.
-   * @returns That page's sets with parsed title/year per set.
+   * @param page - 1-based catalog page. Use browseMediuxUserAll for the full
+   *   catalog.
+   * @returns That page's sets with the title and year each is for.
    */
   async browseMediuxUser(username: string, page = 1)
   {
@@ -289,7 +290,25 @@ export const ScraperFactory = {
   },
 
   /**
-   * Lists a MediUX creator's entire set catalog by crawling and deduping all
+   * Lists the sets a MediUX creator added or changed since their catalog was
+   * cached (see MediuxScraper.changedUserSets).
+   *
+   * @param username - Creator to check.
+   * @param known - Cached set ids with the update time each was cached at.
+   * @param opts - Page bound per kind and an abort signal.
+   * @returns The new and changed sets, most recently updated first.
+   */
+  async mediuxUserChanges(
+    username: string,
+    known: ReadonlyMap<string, string | undefined>,
+    opts: Parameters<ReturnType<typeof getMediux>['changedUserSets']>[2] = {},
+  )
+  {
+    return getMediux().changedUserSets(username, known, opts)
+  },
+
+  /**
+   * Lists a MediUX creator's entire set catalog by reading and deduping all
    * pages. Pass `onBatch`/`signal` to stream results and control abort from a
    * background crawl (see MediuxScraper.browseAllUserSets).
    *
@@ -309,7 +328,7 @@ export const ScraperFactory = {
    * Checks whether a URL belongs to a supported scraping source.
    *
    * @param url - URL to inspect.
-   * @returns true for theposterdb.com and mediux.pro URLs.
+   * @returns true for theposterdb.com and mediux.io URLs.
    */
   isSupported(url: string): boolean
   {
@@ -340,8 +359,8 @@ export const ScraperFactory = {
     if (source === 'posterdb') return { source, type: posterdbUrlType(url) }
     if (source === 'mediux')
     {
-      const type = url.includes('/boxsets/') ? 'boxset' : url.includes('/shows/') ? 'show' : 'set'
-      return { source, type }
+      const kind = parseMediuxLink(url)?.kind
+      return { source, type: kind === 'boxset' || kind === 'show' ? kind : 'set' }
     }
     return { source }
   },

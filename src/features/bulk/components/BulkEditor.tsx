@@ -60,7 +60,7 @@ export default function BulkEditor({ bulk, active, urlCount }: BulkEditorProps)
         className={styles.urlEditor}
         value={content}
         onChange={e => setContent(e.target.value)}
-        placeholder={'https://theposterdb.com/set/12345\nhttps://mediux.pro/sets/67890\nhttps://mediux.pro/boxsets/3722\n…'}
+        placeholder={'https://theposterdb.com/set/12345\nhttps://mediux.io/sets/67890\nhttps://mediux.io/boxsets/3722\n…'}
         spellCheck={false}
         disabled={runStatus === 'running'}
       />

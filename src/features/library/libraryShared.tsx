@@ -2,6 +2,7 @@ import { createContext, useState } from 'react'
 import { CheckCircle2, Circle, ExternalLink } from 'lucide-react'
 import { posterFileType, type FileType, type SetSource } from '../../utils/posterGroups'
 import { posterSlot } from '../../../electron/services/schedule/appliedArt'
+import { mediuxCreatorUrl } from '../../../electron/scrapers/mediux/mediuxSite'
 import type { PosterInfo } from '../../../electron/ipc/types'
 import styles from './libraryShared.module.css'
 
@@ -9,7 +10,7 @@ import styles from './libraryShared.module.css'
 export function creatorUrl(source: SetSource, uploader: string): string {
   return source === 'posterdb'
     ? `https://theposterdb.com/user/${encodeURIComponent(uploader)}`
-    : `https://mediux.pro/user/${encodeURIComponent(uploader)}`
+    : mediuxCreatorUrl(uploader)
 }
 
 /**

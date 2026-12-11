@@ -13,9 +13,8 @@ vi.mock('../../electron/services/logger', () => ({
 const { parseCardTitle } = await import('../../electron/scrapers/posterdb/cards')
 const { titleAliases } = await import('../../electron/scrapers/posterdb/titleMatch')
 const { cleanSetName, parseSetPageTitle } = await import('../../electron/scrapers/posterdb/setStubs')
-const { deriveSetFallback, parseNameYear, stripFileSuffix } = await import('../../electron/scrapers/mediux/setSummaries')
-
-type RawSet = Parameters<typeof deriveSetFallback>[0]
+const { normalizeCollectionName } = await import('../../electron/scrapers/mediux/setSummaries')
+const { parseMediuxLink } = await import('../../electron/scrapers/mediux/mediuxSite')
 
 describe('stripSuffix', () =>
 {
@@ -68,12 +67,6 @@ describe('title parsers keep their results', () =>
     expect(parseCardTitle('Breaking Bad  -  Specials ')).toBe('Breaking Bad')
     expect(parseCardTitle('Half-Life')).toBe('Half-Life')
   })
-
-  it('strips set-name words only when they stand alone', () =>
-  {
-    expect(deriveSetFallback({ id: 1, set_name: 'Foo Title Cards', files: [] } as RawSet)).toEqual({ title: 'Foo' })
-    expect(deriveSetFallback({ id: 2, set_name: 'Sunset', files: [] } as RawSet)).toEqual({ title: 'Sunset' })
-  })
 })
 
 describe('title and URL parsing runs in linear time', () =>
@@ -98,9 +91,7 @@ describe('title and URL parsing runs in linear time', () =>
       expectFast(() => cleanSetName(s))
       expectFast(() => parseSetPageTitle(s))
       expectFast(() => parseCardTitle(s))
-      expectFast(() => stripFileSuffix(s))
-      expectFast(() => parseNameYear(s))
-      expectFast(() => deriveSetFallback({ id: 1, set_name: s, files: [] } as RawSet))
+      expectFast(() => normalizeCollectionName(s))
       expectFast(() => splitTrailingYear(s))
     }
     expectFast(() => pickLibraryMatch([{ title: `a${spaces}b (2020)` }], { title: 'a b', year: 2020 }))
@@ -109,6 +100,8 @@ describe('title and URL parsing runs in linear time', () =>
   it('handles long slash runs in job URLs', () =>
   {
     expectFast(() => urlKey(`https://mediux.pro/sets/1${slashes}x`))
-    expect(urlKey(`https://mediux.pro/sets/1${slashes}`)).toBe('mediux.pro/sets/1')
+    expectFast(() => parseMediuxLink(`https://mediux.io/users/a${slashes}b`))
+    expect(urlKey(`https://mediux.pro/sets/1${slashes}`)).toBe('mediux.io/sets/1')
+    expect(urlKey(`https://theposterdb.com/set/1${slashes}`)).toBe('theposterdb.com/set/1')
   })
 })

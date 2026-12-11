@@ -283,9 +283,9 @@ describe('normalizeJob', () =>
 {
   it('assigns an id when the client sends none', () =>
   {
-    const saved = normalizeJob({ name: 'A', urls: ['https://mediux.pro/sets/1'], cronExpr: '0 3 * * *' }, undefined, { makeId: () => 'new-id' })
+    const saved = normalizeJob({ name: 'A', urls: ['https://mediux.io/sets/1'], cronExpr: '0 3 * * *' }, undefined, { makeId: () => 'new-id' })
     expect(saved).toEqual({
-      id: 'new-id', name: 'A', urls: ['https://mediux.pro/sets/1'], cronExpr: '0 3 * * *', enabled: true, skipApplied: true,
+      id: 'new-id', name: 'A', urls: ['https://mediux.io/sets/1'], cronExpr: '0 3 * * *', enabled: true, skipApplied: true,
     })
   })
 
@@ -293,10 +293,10 @@ describe('normalizeJob', () =>
   {
     const saved = normalizeJob({
       id: 'abc', name: '  Weekly  ', cronExpr: ' 0  9 * *   1 ', enabled: false, skipApplied: false, creator: ' alice ',
-      urls: [' https://mediux.pro/sets/1 ', 'https://mediux.pro/sets/1/', '', 42],
+      urls: [' https://mediux.pro/sets/1 ', 'https://mediux.io/sets/1/', '', 42],
     }, undefined, { makeId })
     expect(saved).toMatchObject({
-      id: 'abc', name: 'Weekly', urls: ['https://mediux.pro/sets/1'], cronExpr: '0 9 * * 1', enabled: false, skipApplied: false, creator: 'alice',
+      id: 'abc', name: 'Weekly', urls: ['https://mediux.io/sets/1'], cronExpr: '0 9 * * 1', enabled: false, skipApplied: false, creator: 'alice',
     })
   })
 
@@ -310,7 +310,7 @@ describe('normalizeJob', () =>
 
   it('rejects payloads it cannot store', () =>
   {
-    const valid = { name: 'A', urls: ['https://mediux.pro/sets/1'], cronExpr: '0 3 * * *' }
+    const valid = { name: 'A', urls: ['https://mediux.io/sets/1'], cronExpr: '0 3 * * *' }
     const reject = (input: unknown, message: string, isValidCron?: (expr: string) => boolean) =>
     {
       expect(() => normalizeJob(input, undefined, { makeId, isValidCron })).toThrow(new ScheduleValidationError(message))
@@ -319,7 +319,7 @@ describe('normalizeJob', () =>
     reject({ ...valid, name: '   ' }, 'Give the job a name')
     reject({ ...valid, name: 'x'.repeat(121) }, 'Job names are limited to 120 characters')
     reject({ ...valid, urls: [] }, 'Add at least one ThePosterDB or MediUX URL')
-    reject({ ...valid, urls: ['https://evil.com/?mediux.pro'] }, 'Unsupported URL: https://evil.com/?mediux.pro (use theposterdb.com or mediux.pro links)')
+    reject({ ...valid, urls: ['https://evil.com/?mediux.io'] }, 'Unsupported URL: https://evil.com/?mediux.io (use theposterdb.com or mediux.io links)')
     reject({ ...valid, cronExpr: '0 3 * *' }, 'Expected 5 fields (minute hour day month weekday) but found 4')
     reject({ ...valid, id: '../etc' }, 'Invalid job id')
     reject(valid, '"0 3 * * *" is not a supported cron expression', () => false)
@@ -335,7 +335,7 @@ describe('creator and set URL helpers', () =>
 {
   it('reads creators and set ids from MediUX URLs', () =>
   {
-    expect(creatorSyncUrl('Alice')).toBe('https://mediux.pro/user/Alice/sets')
+    expect(creatorSyncUrl('Alice')).toBe('https://mediux.io/users/alice')
     expect(creatorOfUrl('https://mediux.pro/user/Alice/sets')).toBe('alice')
     expect(creatorOfUrl('https://mediux.pro/sets/12')).toBeNull()
     expect(mediuxSetId('https://mediux.pro/sets/12?x=1')).toBe('12')

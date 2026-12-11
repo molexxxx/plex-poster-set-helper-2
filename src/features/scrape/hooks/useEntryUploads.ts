@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { LightboxImage } from '../../../components/ui/Lightbox'
 import { filterByTypes, groupPosters, type FileType } from '../../../utils/posterGroups'
-import { appliedKey, loadAppliedIndex, type AppliedIndex } from '../../../utils/appliedTracker'
+import { appliedKey, appliedUrlKey, loadAppliedIndex, type AppliedIndex } from '../../../utils/appliedTracker'
 import { setRefOfUrl } from '../../../../electron/services/schedule/coverage'
 import { uploadPoster, type PatchPoster } from '../uploadPoster'
 import type { PosterResult, QueueEntry } from './useScrapeStore'
@@ -55,8 +55,8 @@ export function useEntryUploads(entry: QueueEntry, types: Set<FileType>, patchPo
   )
   // "Applied" = this exact poster is the one currently live in Plex.
   // "Downloaded" = uploaded before but since overwritten by a newer poster.
-  const posterApplied    = (p: PosterResult) => appliedIdx.currentPosterUrls.has(p.url)
-  const posterDownloaded = (p: PosterResult) => !posterApplied(p) && appliedIdx.posterUrls.has(p.url)
+  const posterApplied    = (p: PosterResult) => appliedIdx.currentPosterUrls.has(appliedUrlKey(p.url))
+  const posterDownloaded = (p: PosterResult) => !posterApplied(p) && appliedIdx.posterUrls.has(appliedUrlKey(p.url))
   const inLibraryTitle   = (p: PosterResult) => appliedIdx.titles.has(appliedKey(p.title, p.year))
 
   const posterCount = shown.length
@@ -69,7 +69,7 @@ export function useEntryUploads(entry: QueueEntry, types: Set<FileType>, patchPo
   const allDone    = posterCount > 0 && doneCount === posterCount
 
   // Posters never applied yet (new title cards, changed art, etc.)
-  const unappliedCount = shown.filter(p => p.uploadStatus !== 'done' && !appliedIdx.posterUrls.has(p.url)).length
+  const unappliedCount = shown.filter(p => p.uploadStatus !== 'done' && !appliedIdx.posterUrls.has(appliedUrlKey(p.url))).length
 
   async function uploadAll()
   {
@@ -86,7 +86,7 @@ export function useEntryUploads(entry: QueueEntry, types: Set<FileType>, patchPo
   {
     for (const p of shown)
     {
-      if (p.uploadStatus !== 'done' && !appliedIdx.posterUrls.has(p.url))
+      if (p.uploadStatus !== 'done' && !appliedIdx.posterUrls.has(appliedUrlKey(p.url)))
       {
         await uploadPoster(entry.id, p, patchPoster, entrySetId)
       }

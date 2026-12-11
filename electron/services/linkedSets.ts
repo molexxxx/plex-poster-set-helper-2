@@ -3,6 +3,7 @@ import { Logger } from './logger'
 import { readableError } from './readableError'
 import { ScraperFactory } from '../scrapers/scraperFactory'
 import { classifyUrl } from '../scrapers/urlSource'
+import { canonicalMediuxUrl } from '../scrapers/mediux/mediuxSite'
 import type { LinkedItemRef, LinkedSetsRes, PosterSetSummary } from '../ipc/types'
 
 /** How long the sets read from a link are reused before the page is read again. */
@@ -13,7 +14,8 @@ const resolved = new Map<string, { sets: PosterSetSummary[]; at: number }>()
 
 /**
  * Cleans a pasted link so the same page is stored once: scheme added when
- * missing, fragment and query dropped, trailing slash removed.
+ * missing, fragment and query dropped, trailing slash removed. A MediUX link
+ * is stored at its mediux.io address, whichever address it was pasted with.
  *
  * @param raw - What the user pasted.
  * @returns The canonical https link, or null when the text is not a URL.
@@ -22,6 +24,8 @@ export function normalizeLink(raw: string): string | null
 {
   const text = raw.trim()
   if (!text) return null
+  const mediux = canonicalMediuxUrl(text)
+  if (mediux) return mediux
   try
   {
     const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
@@ -54,8 +58,8 @@ async function resolveLink(item: LinkedItemRef, url: string, fresh: boolean): Pr
 
 /**
  * Set links the user attaches to library items when the sites' own matching
- * finds nothing, or the wrong thing. A link is a MediUX set, boxset, movie or
- * show page, or a ThePosterDB set, poster or title page; the sets behind it
+ * finds nothing, or the wrong thing. A link is a MediUX set, boxset, movie,
+ * show or collection page, or a ThePosterDB set, poster or title page; the sets behind it
  * join the title's list and are remembered across sessions.
  */
 export const LinkedSetsService = {

@@ -6,7 +6,6 @@ export interface ScrapedSite
 }
 
 export const POSTERDB_SITE: ScrapedSite = { origin: 'https://theposterdb.com', hosts: ['theposterdb.com', 'www.theposterdb.com'] }
-export const MEDIUX_SITE: ScrapedSite = { origin: 'https://mediux.pro', hosts: ['mediux.pro', 'www.mediux.pro'] }
 
 /**
  * Rebuilds a page URL on a site's own https origin, so a link from a user or a

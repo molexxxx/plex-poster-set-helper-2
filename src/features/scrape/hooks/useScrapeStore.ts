@@ -40,7 +40,7 @@ interface ScrapeStore
   setTypes:   (types: ArtworkType[]) => void
 }
 
-const SUPPORTED = /theposterdb\.com|mediux\.pro/i
+const SUPPORTED = /theposterdb\.com|mediux\.(?:io|pro)/i
 
 /**
  * Trims whitespace and a trailing slash.
@@ -57,7 +57,7 @@ function normaliseUrl(raw: string): string
  * Checks whether a URL belongs to a supported source site.
  *
  * @param url - URL to test.
- * @returns true for theposterdb.com and mediux.pro hosts.
+ * @returns true for theposterdb.com and MediUX (mediux.io, or the former mediux.pro) hosts.
  */
 function isSupported(url: string): boolean
 {

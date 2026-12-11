@@ -1,265 +1,122 @@
-import { BaseScraper, USER_AGENTS, pick, sleep, sleepConfig, mapPool, withTimeout, waitAtMost } from '../baseScraper'
+import { BaseScraper, mapPool, sleep } from '../baseScraper'
 import { Logger } from '../../services/logger'
-import { errorWithCause, isTimeoutError } from '../../services/readableError'
-import { splitTrailingYear } from '../../services/titleParse'
 import { ConfigService } from '../../services/config'
-import { sitePageUrl, MEDIUX_SITE } from '../siteUrl'
 import type { PosterInfo, PosterSetSummary, MediuxUserSet } from '../../ipc/types'
-import type { Page } from 'playwright'
-import type { MediuxSet, Fallback } from './mediuxTypes'
-import { hasFlightData, setsFromScripts, parseOgTitle } from './flightPayload'
-import { parseTitleYear, memberIdIndex, fileToInfo } from './posterFiles'
-import { normalizeCollectionName, setToSummary, setDownloads, keepDownloads, rankByDownloads, deriveSetFallback } from './setSummaries'
+import type { ApiBoxset, ApiCreatorRef, ApiMovieDetail, ApiSetSummary, ApiSetTree, ApiUserProfile, ApiUserSetKind } from './apiTypes'
+import { mediuxGet } from './mediuxApi'
+import { mediuxAvatarUrl, parseMediuxLink, type MediuxLink, type MediuxSetKind } from './mediuxSite'
+import { setPosters } from './setPosters'
+import { creatorSet, normalizeCollectionName, rankByDownloads, setDisplayName, setSummary } from './setSummaries'
 
 /*
- * MediUX embeds set data inside the Next.js App Router RSC flight payload
- * (self.__next_f.push([...]) inline <script> tags) - NOT in __NEXT_DATA__ and
- * NOT in the public Directus API (which is now 403). The data is server-rendered
- * into the raw HTML, so a plain fetch works; a browser is only a fallback.
- *
- * Approach ported from the Python project:
- * github.com/tonywied17/plex-poster-set-helper-2 (src/scrapers/mediux_scraper.py)
+ * MediUX is read through its public JSON API (see mediuxApi.ts); the website
+ * itself sits behind a browser check and is never loaded. A title lists its
+ * sets without their artwork, so each set is read from its own path, a few at
+ * a time.
  */
 
-/** Creator pages server-render up to 10 MB of set data, so they get a longer fetch budget. */
-const USER_PAGE_TIMEOUT_MS = 60_000
-const USER_PAGE_RETRY_MS = 2_000
+const SET_KINDS: readonly MediuxSetKind[] = ['showSet', 'movieSet', 'collectionSet']
+const SET_PATHS: Record<MediuxSetKind, string> = { showSet: 'show-set', movieSet: 'movie-set', collectionSet: 'collection-set' }
+/** Sets read at once for one title, boxset, or link. */
+const SET_READS = 4
 /**
- * Set and title pages MediUX has not rendered lately take 20 to 40 seconds to
- * build on its side. The render fills MediUX's cache, so a second request
- * usually answers in a few seconds.
+ * Sets read at once during a creator catalog crawl, which can read thousands.
+ * Kept below SET_READS so a crawl running in the background leaves room for
+ * Library Browser lookups and stays light on MediUX.
  */
-const PAGE_TIMEOUT_MS = 60_000
-const PAGE_RETRY_TIMEOUT_MS = 30_000
-/** Longest wait for a loaded browser page to hand over its script tags. */
-const SCRIPTS_READ_TIMEOUT_MS = 20_000
-/**
- * How long after a browse starts it may keep reading collection sets' own
- * pages and scanning a collection's member movies. A franchise title can list
- * 20 or more collection sets, each a slow read the first time, so a set still
- * unread by then is shown as its title page lists it and the browse answers
- * inside the library's 3-minute limit.
- */
-const ENRICH_WINDOW_MS = 120_000
-/** Creator pages fetched concurrently during a catalog crawl. */
-const USER_CRAWL_BATCH = 4
-/**
- * Pages of already-seen sets a resumed crawl walks before it calls the catalog
- * finished. Sets added since the checkpoint push known sets onto later pages,
- * so the pages just past the resume point can hold nothing new mid-catalog.
- */
-const RESUME_SLACK_PAGES = 12
+const CATALOG_SET_READS = 2
+/** Creator profiles read at once for their avatars. */
+const PROFILE_READS = 4
+/** Pause between a creator's catalog pages, so a long crawl stays light on MediUX. */
+const CATALOG_PAGE_PAUSE_MS = 250
+/** Sets a creator link gives the scrape queue: the creator's most recently updated ones. */
+const CREATOR_LINK_SETS = 24
+/** Member movies whose collection is looked up when a Plex collection has no TMDB collection id. */
+const MAX_MEMBER_LOOKUPS = 3
+/** For reads no scrape session can stop, such as a Library Browser lookup. */
+const NEVER = (): boolean => false
 
-/**
- * Rebuilds a MediUX page URL on https://mediux.pro (see sitePageUrl).
- *
- * @param url - Page URL to check; a missing scheme is treated as https.
- * @returns The page on the site's origin, or null when it is not a MediUX page.
- */
-export function mediuxPageUrl(url: string): string | null
+/** One page of one kind of set on a creator's profile. */
+interface CatalogPage { kind: MediuxSetKind; path: string }
+
+function isSetKind(kind: string | undefined): kind is MediuxSetKind
 {
-  return sitePageUrl(url, MEDIUX_SITE)
+  return !!kind && (SET_KINDS as readonly string[]).includes(kind)
 }
 
-/** A page's sets as plain HTTP read them, with whether the page was MediUX's own. */
-interface PageSets { sets: MediuxSet[]; fallback: Fallback; flight: boolean }
+function isSetTree(set: { kind: string }): set is ApiSetTree
+{
+  return isSetKind(set.kind)
+}
 
-/** Shown after "MediUX could not be searched:" when a title page never answered. */
-const SLOW_TITLE_MESSAGE = 'it took more than a minute to answer. A second try is usually quick, so use Refresh in a moment.'
-/** Shown for a scraped link that never answered. */
-const SLOW_PAGE_MESSAGE = 'MediUX took more than a minute to answer. A second try is usually quick, so run it again in a moment.'
-
-/** Scrapes MediUX set, boxset, and creator pages via the server-rendered RSC payload. */
+/** Reads MediUX sets, boxsets, title pages, and creator catalogs through the public API. */
 export class MediuxScraper extends BaseScraper
 {
+  /** Which kind each set id turned out to be, so a set link is not probed twice. */
+  private readonly _setKinds = new Map<string, MediuxSetKind>()
+  /** Creator username to avatar address, or null when the creator has none. */
+  private readonly _avatars = new Map<string, string | null>()
 
   /**
-   * Scrapes a MediUX URL into posters, using plain HTTP first and a browser
-   * as fallback.
+   * Reads a MediUX link into posters.
    *
-   * @param url - Set, boxset, show, or creator page URL.
+   * @param url - Set, boxset, show, movie, collection, or creator page link.
    * @param types - File types to keep; unset keeps the types picked in Settings.
-   * @returns Posters of the allowed file types.
+   * @returns Posters of the allowed file types, empty when the link holds none.
+   * @throws When the link is not a MediUX page the app reads, or MediUX cannot be read.
    */
   async scrape(url: string, types?: readonly string[]): Promise<PosterInfo[]>
   {
-    Logger.scrape('MediUX', `Scraping: ${url}`)
+    Logger.scrape('MediUX', `Reading: ${url}`)
+    const link = parseMediuxLink(url)
+    if (!link) throw new Error('Not a MediUX set, boxset, show, movie, collection, or creator link')
     const allowed = new Set<string>(types ?? ConfigService.get().mediuxFilters)
 
-    let result: PageSets | null = null
-    try
+    const sets = await this._linkTrees(link, () => this._aborted)
+    const out: PosterInfo[] = []
+    for (const set of sets)
     {
-      result = await this._fetchPage(url)
+      const found = setPosters(set, allowed)
+      Logger.scrape('MediUX', `"${setDisplayName(set)}" → ${found.length} poster(s)`)
+      out.push(...found)
     }
-    catch (err)
-    {
-      // MediUX renders the page for the browser just as slowly.
-      if (isTimeoutError(err)) throw errorWithCause(SLOW_PAGE_MESSAGE, err)
-    }
-    if (result?.sets.length)
-    {
-      // Boxset pages strip per-file metadata (no movie_id / file titles), so a
-      // collection set's posters can't be told apart. Re-fetch each collection
-      // set's own /sets/{id} page, which carries the full per-movie metadata.
-      const sets = /\/boxsets\//i.test(url)
-        ? await this._enrichCollectionSets(result.sets)
-        : result.sets
-      return this._emit(sets, allowed, url, result.fallback)
-    }
-    if (result?.flight)
-    {
-      Logger.warn('MediUX', `No set data found for: ${url}`)
-      return []
-    }
-
-    Logger.warn('MediUX', `HTTP fetch found no set data, trying browser: ${url}`)
-    return this._scrapeViaBrowser(url, allowed)
+    if (!sets.length) Logger.warn('MediUX', `No sets found for: ${url}`)
+    else Logger.scrape('MediUX', `Total: ${out.length} poster(s) from ${url}`)
+    return out
   }
 
   /**
-   * Re-fetches collection sets via their own /sets/{id} page. Boxset constituent
-   * sets come back stripped: a collection set ("Toy Story Collection") lists
-   * several posters but no movie_id / file titles to tell which movie each
-   * targets. The set's own page does carry that metadata (movie/show sets
-   * already resolve fine).
-   *
-   * @param sets - Sets from a boxset page.
-   * @param until - Time after which no further set page is read; a set not
-   *   read by then is returned as it is, and reads already running finish on
-   *   their own. Unset waits for every read.
-   * @returns The same sets, with collection sets replaced by enriched copies.
-   */
-  private async _enrichCollectionSets(sets: MediuxSet[], until = Number.POSITIVE_INFINITY): Promise<MediuxSet[]>
-  {
-    const enriched = new Array<MediuxSet | undefined>(sets.length)
-    // Each set's /sets/{id} re-fetch is independent, so fan them out with a small
-    // concurrency cap instead of one slow round-trip after another.
-    const reads = mapPool(sets, 4, async (s, i) =>
-    {
-      enriched[i] = Date.now() < until ? await this._enrichSet(s) : s
-    })
-    if (Number.isFinite(until)) await waitAtMost(reads, Math.max(0, until - Date.now()))
-    else await reads
-    return sets.map((s, i) => enriched[i] ?? s)
-  }
-
-  /**
-   * Re-fetches one set from its own page when it looks like a collection set
-   * that came back without per-movie metadata.
-   *
-   * @param s - A set as a title or boxset page listed it.
-   * @returns The enriched copy, or the set unchanged when it needs none or its page cannot be read.
-   */
-  private async _enrichSet(s: MediuxSet): Promise<MediuxSet>
-  {
-    if (this._aborted) return s
-    const posters = (s.files ?? []).filter(f => (f.fileType ?? '').toLowerCase().includes('poster'))
-    // Movie/show browse pages strip per-file movie_id and the set-level
-    // collection ref, leaving only file titles. Treat a set as a collection
-    // set (worth re-fetching for its per-movie metadata) when it has the
-    // collection object, is named "... Collection", or its poster titles
-    // resolve to more than one dated movie.
-    const datedMovies = new Set(
-      posters
-        .map(f => parseTitleYear(f.title))
-        .filter((p): p is { title: string; year?: number } => !!p && p.year != null)
-        .map(p => `${p.title.toLowerCase()}|${p.year}`),
-    )
-    const looksLikeCollection =
-      !!s.collection ||
-      /\bcollection\b/i.test(s.set_name ?? s.name ?? '') ||
-      datedMovies.size > 1
-    const needsEnrich = looksLikeCollection && posters.length > 1 && !posters.some(f => f.movie_id)
-    if (!needsEnrich) return s
-    try
-    {
-      const full = await this._fetchPage(`https://mediux.pro/sets/${s.id}`)
-      const found = full.sets.find(x => String(x.id) === String(s.id))
-      const fullSet = found && keepDownloads(found, s)
-      if (fullSet?.files?.some(f => f.movie_id))
-      {
-        const name = fullSet.collection?.collection_name ?? fullSet.set_name ?? fullSet.name
-        Logger.scrape('MediUX', `Enriched collection set ${s.id}${name ? ` (${name})` : ''} via /sets/${s.id}`)
-        return fullSet
-      }
-      return fullSet ?? s
-    }
-    catch (err)
-    {
-      Logger.warn('MediUX', `Could not read collection set ${s.id} for its per-movie details, so its posters may not match the right movies: ${err instanceof Error ? err.message : err}`)
-      return s
-    }
-  }
-
-  /**
-   * Lists all sets for a TMDB title with uploader metadata, for the library
-   * browser. Unlike scrape(), this keeps the set grouping and uploader info
-   * rather than flattening to a poster list, and ignores the user's fileType
-   * filters (the UI decides what to apply).
+   * Lists all sets for a TMDB title with creator details, for the Library
+   * Browser. A movie also lists the sets made for its collection that hold
+   * art for the movie.
    *
    * @param tmdbId - Resolved TMDB id.
    * @param type - Media type of the title.
-   * @returns Set summaries, empty when none exist.
+   * @returns Set summaries ranked by downloads, empty when none exist.
    */
   async browseSets(tmdbId: string, type: 'movie' | 'show'): Promise<PosterSetSummary[]>
   {
-    const started = Date.now()
-    const url = `https://mediux.pro/${type === 'movie' ? 'movies' : 'shows'}/${tmdbId}`
-    Logger.scrape('MediUX', `Browsing sets: ${url}`)
-
-    const allTypes = new Set(['poster', 'backdrop', 'title_card'])
-    let result: PageSets | null = null
-    try
-    {
-      result = await this._fetchPage(url)
-    }
-    catch (err)
-    {
-      if (isTimeoutError(err)) throw errorWithCause(SLOW_TITLE_MESSAGE, err)
-    }
-    let sets = result?.sets ?? []
-    const fallback = result?.fallback ?? {}
-
-    // A real title page without sets has none to find; only a block or
-    // challenge page is worth a browser load.
-    if (!sets.length && !result?.flight)
-    {
-      const { context, page } = await this.newContext()
-      try
-      {
-        await sleepConfig('initial')
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-        await page.waitForSelector('script', { timeout: 5_000 }).catch(() => {})
-        await page.waitForTimeout(1500)
-        const scripts = await this._readScripts(page)
-        sets = setsFromScripts(scripts)
-      }
-      finally
-      {
-        await this.closeContext(context)
-      }
-    }
-
-    if (!sets?.length)
+    Logger.scrape('MediUX', `Browsing sets for ${type} ${tmdbId}`)
+    const trees = type === 'show' ? await this._titleSets('showSet', `/shows/${tmdbId}/sets`, NEVER) : await this._movieTrees(tmdbId, NEVER)
+    if (!trees.length)
     {
       Logger.warn('MediUX', `No sets found for ${type} ${tmdbId}`)
       return []
     }
-
-    // Recover per-movie metadata for any collection set that came back stripped,
-    // so its posters can be told apart and routed to the right movie. No-op for
-    // ordinary sets and for collection sets that already carry movie_id.
-    sets = await this._enrichCollectionSets(sets, started + ENRICH_WINDOW_MS)
-
-    const summaries = rankByDownloads(sets.map(s => ({ ...setToSummary(s, allTypes, fallback), downloads: setDownloads(s) })))
+    const summaries = rankByDownloads(await this._summaries(trees))
     Logger.scrape('MediUX', `Browse: ${summaries.length} set(s) for ${type} ${tmdbId}`)
     return summaries
   }
 
   /**
-   * Finds MediUX sets with collection-level art for a Plex Collection.
-   * Tries the TMDB collection page first, then scans member movies' set lists
-   * until the browse's reading window has passed.
+   * Lists the MediUX sets made for a Plex collection. The TMDB collection id
+   * is used when known; otherwise the collection is found through its first
+   * member movies, and used only when its name matches the Plex collection.
+   *
+   * @param collectionTitle - The collection's name in Plex.
+   * @param tmdbCollectionId - Its TMDB collection id, when known.
+   * @param childTmdbIds - TMDB ids of its movies, in collection order.
+   * @returns Set summaries ranked by downloads, empty when none exist.
    */
   async browseCollectionSets(
     collectionTitle: string,
@@ -267,265 +124,101 @@ export class MediuxScraper extends BaseScraper
     childTmdbIds: string[],
   ): Promise<PosterSetSummary[]>
   {
-    const until = Date.now() + ENRICH_WINDOW_MS
-    const allTypes = new Set(['poster', 'backdrop', 'title_card'])
-    const collNorm = normalizeCollectionName(collectionTitle)
-
-    const matchesTitle = (name: string) =>
-    {
-      const n = normalizeCollectionName(name)
-      return n === collNorm || n.includes(collNorm) || collNorm.includes(n)
-    }
-
-    const hasCollectionArt = (s: PosterSetSummary) =>
-      s.posters.some(p => p.isCollection)
-      || (/\bcollection\b/i.test(s.setName) && matchesTitle(s.setName))
-
-    const filterSummaries = (raw: MediuxSet[]) =>
-      raw
-        .map(s => setToSummary(s, allTypes, deriveSetFallback(s)))
-        .filter(s =>
-        {
-          if (!hasCollectionArt(s)) return false
-          if (matchesTitle(s.setName)) return true
-          return s.posters.some(p => p.isCollection && matchesTitle(p.title))
-        })
-
-    const rawById = new Map<string, MediuxSet>()
-    const fetchInto = async (url: string, timeoutMs: number) =>
-    {
-      try
-      {
-        const result = await this._fetchSets(url, timeoutMs)
-        for (const s of result?.sets ?? []) rawById.set(String(s.id), s)
-      }
-      catch (err)
-      {
-        Logger.warn('MediUX', `Collection fetch failed for ${url}: ${err instanceof Error ? err.message : err}`)
-      }
-    }
-
-    // Cache enrichment so the member-movie fallback loop, which calls finalize()
-    // after every fetch, only re-fetches /sets/{id} for sets it hasn't enriched
-    // yet instead of re-enriching the whole accumulated pile each pass.
-    const enrichedById = new Map<string, MediuxSet>()
-    const finalize = async (): Promise<PosterSetSummary[]> =>
-    {
-      const pending = [...rawById.values()].filter(s => !enrichedById.has(String(s.id)))
-      for (const s of await this._enrichCollectionSets(pending, until)) enrichedById.set(String(s.id), s)
-      if (!enrichedById.size) return []
-      return filterSummaries([...enrichedById.values()])
-    }
-
     Logger.scrape('MediUX', `Browsing collection sets: "${collectionTitle}"`)
-
-    // TMDB collection pages can be very large (multi-MB); use a longer timeout and
-    // skip member-movie scans when this page already yields matches.
-    if (tmdbCollectionId)
+    const collectionId = tmdbCollectionId ?? await this._collectionOfMembers(collectionTitle, childTmdbIds)
+    if (!collectionId)
     {
-      await fetchInto(`https://mediux.pro/collections/${tmdbCollectionId}`, 90_000)
-      const fromCollection = await finalize()
-      if (fromCollection.length)
-      {
-        Logger.scrape('MediUX', `Collection browse: ${fromCollection.length} matching set(s) for "${collectionTitle}"`)
-        return fromCollection
-      }
-    }
-
-    // Fall back to member movies (cap scans — franchise pages are also huge).
-    const maxChildScans = tmdbCollectionId ? 2 : 3
-    for (const id of childTmdbIds.slice(0, maxChildScans))
-    {
-      if (this._aborted || Date.now() >= until) break
-      await fetchInto(`https://mediux.pro/movies/${id}`, 60_000)
-      const partial = await finalize()
-      if (partial.length)
-      {
-        Logger.scrape('MediUX', `Collection browse: ${partial.length} matching set(s) for "${collectionTitle}"`)
-        return partial
-      }
-    }
-
-    if (!rawById.size)
-    {
-      Logger.warn('MediUX', `No raw sets found for collection "${collectionTitle}"`)
+      Logger.warn('MediUX', `No MediUX collection found for "${collectionTitle}"`)
       return []
     }
-
-    const summaries = await finalize()
-    Logger.scrape('MediUX', `Collection browse: ${summaries.length} matching set(s) for "${collectionTitle}"`)
+    const trees = await this._titleSets('collectionSet', `/collections/${collectionId}/sets`, NEVER)
+    const summaries = rankByDownloads(await this._summaries(trees))
+    Logger.scrape('MediUX', `Collection browse: ${summaries.length} set(s) for "${collectionTitle}"`)
     return summaries
   }
 
   /**
    * Reads the sets behind a link the user attached to a title: one set, a
-   * boxset's sets, or every set on a movie or show page.
+   * boxset's sets, or every set on a movie, show, or collection page.
    *
    * @param url - MediUX link.
    * @returns The sets, ready for the Library Browser.
-   * @throws When the link is a creator page or not a page the app reads, or the page has no set data.
+   * @throws When the link is a creator page or not a page the app reads, or the page has no sets.
    */
   async linkSets(url: string): Promise<PosterSetSummary[]>
   {
-    const started = Date.now()
-    const titlePage = /\/(movies|shows)\/(\d+)/.exec(url)
-    if (titlePage) return this.browseSets(titlePage[2], titlePage[1] === 'movies' ? 'movie' : 'show')
-    if (/\/user\//.test(url)) throw new Error('A creator page lists every set they made; open it from the Creators tab, or link one set, a boxset, or a title page here')
-    const set = /\/sets\/(\d+)/.exec(url)
-    if (!set && !/\/boxsets\/\d+/.test(url)) throw new Error('Not a MediUX set, boxset, movie, or show page link')
+    const link = parseMediuxLink(url)
+    if (!link) throw new Error('Not a MediUX set, boxset, movie, show, or collection page link')
+    if (link.kind === 'creator') throw new Error('A creator page lists every set they made; open it from the Creators tab, or link one set, a boxset, or a title page here')
+    if (link.kind === 'show' || link.kind === 'movie') return this.browseSets(link.id, link.kind)
 
-    let result: PageSets
-    try
-    {
-      result = await this._fetchPage(url)
-    }
-    catch (err)
-    {
-      throw isTimeoutError(err) ? errorWithCause(SLOW_PAGE_MESSAGE, err) : err
-    }
-    if (!result.sets.length) throw new Error('No set data found at that link')
-    const own = set ? result.sets.filter(s => String(s.id) === set[1]) : result.sets
-    const sets = await this._enrichCollectionSets(own.length ? own : result.sets, started + ENRICH_WINDOW_MS)
-    const allTypes = new Set(['poster', 'backdrop', 'title_card'])
-    return sets.map(s => ({
-      ...setToSummary(s, allTypes, { ...result.fallback, ...deriveSetFallback(s) }),
-      downloads: setDownloads(s),
-    }))
+    const trees = await this._linkTrees(link, NEVER)
+    if (!trees.length) throw new Error('No set data found at that link')
+    return this._summaries(trees)
   }
 
   /**
-   * Lists one page of a creator's sets with a parsed title/year per set so the
-   * caller can match them against the Plex library. matchedKey is filled in
-   * later by the library handler.
+   * Lists the kinds of set a creator has published, with page counts.
    *
-   * NOTE: MediUX's `?page=N` is NOT cumulative. Each page server-renders a
-   * ~24-set sliding window that advances ~12 new sets per page (page N shares
-   * ~12 sets with page N-1). To collect a creator's full catalog you must walk
-   * every page and dedupe by set id - see browseAllUserSets().
+   * @param username - Creator to look up.
+   * @returns Show, movie, and collection set kinds that hold at least one set.
+   * @throws When MediUX has no creator by that name.
+   */
+  async userSetKinds(username: string): Promise<ApiUserSetKind[]>
+  {
+    const name = username.trim().toLowerCase()
+    const res = await mediuxGet<ApiUserSetKind[]>(`/users/${encodeURIComponent(name)}/sets`)
+    if (!res) throw new Error(`MediUX has no creator named @${username}`)
+    return res.data.filter(k => isSetKind(k.kind) && k.totalItems > 0 && k.totalPages > 0)
+  }
+
+  /**
+   * Reads one page of a creator's catalog with every set's artwork. Catalog
+   * pages are numbered across the creator's show, movie, and collection sets
+   * in turn (see {@link MediuxScraper.browseAllUserSets}).
    *
    * @param username - Creator to browse.
-   * @param page - 1-based page; each page is a 24-set window, +12 new per page.
-   * @returns The creator's own sets from that page.
+   * @param page - 1-based catalog page; each holds up to 50 sets of one kind.
+   * @returns The page's sets, empty past the end of the catalog.
+   * @throws When the page or one of its sets cannot be read.
    */
   async browseUserSets(username: string, page = 1): Promise<MediuxUserSet[]>
   {
-    const base = `https://mediux.pro/user/${encodeURIComponent(username)}/sets`
-    const url = page > 1 ? `${base}?page=${page}` : base
-    // No per-page log here: a full catalog crawl walks hundreds of pages, so the
-    // batch/summary lines in browseAllUserSets carry the progress instead.
-
-    const allTypes = new Set(['poster', 'backdrop', 'title_card'])
-
-    // A page that loaded with no sets is the end of the catalog; a page that
-    // could not be loaded is an error. Conflating the two made a slow connection
-    // look like a short catalog, so transport failures retry once, then fall
-    // back to the browser, then throw.
-    let sets: MediuxSet[] | null = null
-    let flight = false
-    let lastError: unknown
-    for (let attempt = 0; attempt < 2 && sets === null; attempt++)
-    {
-      try
-      {
-        const result = await this._fetchSets(url, USER_PAGE_TIMEOUT_MS, true)
-        sets = result?.sets ?? []
-        flight = !!result?.flight
-      }
-      catch (err)
-      {
-        lastError = err
-        if (attempt === 0) await sleep(USER_PAGE_RETRY_MS)
-      }
-    }
-
-    // A real page with no sets is past the end of the catalog, and a browser
-    // load would find none either.
-    if (!sets?.length && !flight)
-    {
-      const { context, page: pg } = await this.newContext()
-      try
-      {
-        await sleepConfig('initial')
-        await pg.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-        await pg.waitForSelector('script', { timeout: 5_000 }).catch(() => {})
-        await pg.waitForTimeout(1500)
-        const found = setsFromScripts(await this._readScripts(pg))
-        if (found.length) sets = found
-      }
-      finally
-      {
-        await this.closeContext(context)
-      }
-      if (sets === null)
-      {
-        throw new Error(`Could not load page ${page} of @${username}'s sets: ${lastError instanceof Error ? lastError.message : lastError}`)
-      }
-    }
-
-    // An empty page is normal at the end of a crawl; stay quiet and let the
-    // caller detect the end of the catalog.
-    if (!sets?.length) return []
-
-    // The page can include other creators' sets (recommendations) - keep only this
-    // creator's own (plus any set lacking a denormalised username, to be safe)
-    const target = username.toLowerCase()
-    const owned = sets.filter(s =>
-    {
-      const u = s.user_created?.username?.toLowerCase()
-      return !u || u === target
-    })
-
-    const out = owned.map(s =>
-    {
-      const fb = deriveSetFallback(s)
-      const summary = setToSummary(s, allTypes, fb)
-      return {
-        ...summary,
-        title: fb.title ?? summary.setName,
-        year: fb.year,
-        dateUpdated: s.date_updated,
-      } as MediuxUserSet
-    })
-    return out
+    const plan = catalogPlan(await this.userSetKinds(username))
+    const entry = plan[page - 1]
+    if (!entry) return []
+    return this._catalogPage(username, entry)
   }
 
   /**
-   * Walks a creator's entire set catalog by paging through browseUserSets() and
-   * deduping by set id, returning every set the creator owns.
+   * Walks a creator's entire catalog, returning every set with its artwork.
    *
-   * MediUX serves a ~24-set sliding window per page (+12 new each page), so the
-   * old "fetch page N for the first N*12" shortcut no longer works - a single
-   * page only ever yields ~24 sets. Pages are independent and deterministic, so
-   * each batch of pages is fetched concurrently (mapPool); the crawl stops when
-   * a whole batch contributes no new ids (past the end of the catalog) or the
-   * page cap is hit.
+   * A creator's profile lists show, movie, and collection sets separately, 50
+   * to a page, most recently updated first, without their artwork. The crawl
+   * takes one page of each kind in turn, so recent sets of every kind arrive
+   * early, and reads each listed set from its own path. Sets are deduped by id.
    *
-   * When `onBatch` is supplied, each deduped batch is emitted as it lands (and a
-   * final `done: true` batch), so a caller can stream results instead of waiting
-   * for the whole crawl. A `signal` overrides the shared abort flag so a
-   * background crawl survives a foreground scrape cancel (and vice-versa).
+   * When `onBatch` is supplied, each page's new sets are emitted as they land
+   * (and a final `done: true` batch), so a caller can stream results instead
+   * of waiting for the whole crawl. A `signal` overrides the shared abort
+   * flag so a background crawl survives a foreground scrape cancel.
    *
-   * A page that cannot be loaded rejects the crawl rather than ending it, so a
-   * caller never mistakes a partial catalog for a complete one.
+   * A page or set that cannot be read rejects the crawl rather than ending
+   * it, so a caller never mistakes a partial catalog for a complete one.
    *
    * @param username - Creator to browse.
-   * @param opts.batchSize - Pages fetched concurrently per round (default 4;
-   *   each page is several MB, so more parallel fetches start timing out).
-   * @param opts.maxPages - Safety bound on total pages crawled (default 400 ~=
-   *   4800 sets at +12/page).
+   * @param opts.maxPages - Safety bound on catalog pages walked (default 400, about 20,000 sets).
    * @param opts.signal - Per-crawl abort token; when present it replaces the
-   *   scraper's shared `_aborted` flag for this crawl's loop guard.
-   * @param opts.onBatch - Called with each batch's new sets, then once with an
+   *   scraper's shared `_aborted` flag for this crawl.
+   * @param opts.onBatch - Called with each page's new sets, then once with an
    *   empty `done: true` batch.
-   * @param opts.startPage - First page to fetch, to resume a checkpointed crawl.
-   * @param opts.seen - Set ids collected before the resume point; they are
-   *   skipped, and pages holding only them do not end the crawl at once.
-   * @returns The deduped sets (newest-first) and whether the page cap stopped it.
+   * @param opts.startPage - First catalog page to read, to resume a checkpointed crawl.
+   * @param opts.seen - Set ids collected before the resume point; they are not read again.
+   * @returns The deduped sets and whether the page cap stopped the crawl.
    */
   async browseAllUserSets(
     username: string,
     opts: {
-      batchSize?: number
       maxPages?: number
       signal?: { aborted: boolean }
       onBatch?: (newSets: MediuxUserSet[], info: { page: number; done: boolean; capped: boolean }) => void | Promise<void>
@@ -534,286 +227,361 @@ export class MediuxScraper extends BaseScraper
     } = {},
   ): Promise<{ sets: MediuxUserSet[]; capped: boolean }>
   {
-    const batchSize = Math.max(1, opts.batchSize ?? USER_CRAWL_BATCH)
-    const maxPages  = Math.max(batchSize, opts.maxPages ?? 400)
+    const maxPages = Math.max(1, opts.maxPages ?? 400)
     const { signal, onBatch } = opts
-    // A per-crawl signal takes over abort control entirely, decoupling a
-    // background creator crawl from the shared foreground-scrape abort flag.
     const aborted = () => (signal ? signal.aborted : this._aborted)
 
+    const plan = catalogPlan(await this.userSetKinds(username))
+    const last = Math.min(plan.length, maxPages)
     const seen = new Set<string>(opts.seen ?? [])
     const all: MediuxUserSet[] = []
-    let reachedEnd = false
     let lastPage = 0
-    let resumeSlack = seen.size > 0 ? RESUME_SLACK_PAGES : 0
 
-    // When streaming, fetch a small first batch so the first sets render almost
-    // immediately, then ramp up to the full concurrent batch size.
-    let start = Math.max(1, opts.startPage ?? 1)
-    let curBatch = onBatch ? Math.min(2, batchSize) : batchSize
-    while (start <= maxPages && !aborted())
+    for (let page = Math.max(1, opts.startPage ?? 1); page <= last && !aborted(); page++)
     {
-      const pages: number[] = []
-      for (let p = start; p < start + curBatch && p <= maxPages; p++) pages.push(p)
-      lastPage = pages[pages.length - 1]
-
-      // Pages are independent, so fetch the whole batch concurrently.
-      const batch = await mapPool(pages, curBatch, p => this.browseUserSets(username, p))
+      const fresh = (await this._catalogPage(username, plan[page - 1], seen, aborted)).filter(s => !seen.has(s.id))
       if (aborted()) break
-
-      const fresh: MediuxUserSet[] = []
-      // Merge in page order so the accumulated list stays newest-first.
-      for (const pageSets of batch)
+      for (const s of fresh)
       {
-        for (const s of pageSets)
-        {
-          if (seen.has(s.id)) continue
-          seen.add(s.id)
-          all.push(s)
-          fresh.push(s)
-        }
+        seen.add(s.id)
+        all.push(s)
       }
-
-      // A full batch with no new ids means we've gone past the catalog's end,
-      // unless a resumed crawl is still inside sets it collected before.
-      if (fresh.length === 0)
-      {
-        const empty = batch.every(pageSets => pageSets.length === 0)
-        if (empty || resumeSlack <= 0) { reachedEnd = true; break }
-        resumeSlack -= pages.length
-      }
-      else
-      {
-        resumeSlack = 0
-      }
-
-      await onBatch?.(fresh, { page: lastPage, done: false, capped: false })
-
-      const more = start + curBatch <= maxPages
-      start += curBatch
-      curBatch = batchSize   // ramp to full batches after the fast first pull
-
-      // Be polite to MediUX between concurrent batches.
-      if (more && !aborted()) await sleepConfig('batch')
+      lastPage = page
+      await onBatch?.(fresh, { page, done: false, capped: false })
+      if (page < last && !aborted()) await sleep(CATALOG_PAGE_PAUSE_MS)
     }
 
-    const capped = !reachedEnd && !aborted() && all.length > 0
-    Logger.scrape('MediUX', `Creator "${username}": ${all.length} total set(s)${capped ? ' (page cap hit)' : ''}`)
+    const capped = !aborted() && plan.length > maxPages
+    Logger.scrape('MediUX', `Creator "${username}": ${all.length} set(s) read${capped ? ' (page cap hit)' : ''}`)
     await onBatch?.([], { page: lastPage, done: true, capped })
     return { sets: all, capped }
   }
 
   /**
-   * Fetches a page over plain HTTP, extracts its script blocks, and parses the
-   * RSC payload into sets.
+   * Finds the sets a creator added or changed since their catalog was cached.
+   * Each kind's pages list the most recently updated sets first, so a kind is
+   * walked only until a page holds nothing new, and only changed sets are read.
    *
-   * @param url - Page to fetch.
-   * @param timeoutMs - Fetch budget.
-   * @param strict - Throw on a transport failure or empty body instead of
-   *   returning null, for callers that must tell a failed page from one with
-   *   no sets. Such a caller retries or reports the failure, so it is logged
-   *   here only at scrape level.
-   * @returns The sets (empty when the page has none), an og:title fallback, and
-   *   whether the page carried MediUX's data payload; null when the page could
-   *   not be read or the URL is not a MediUX page.
+   * @param username - Creator to check.
+   * @param known - Cached set ids with the update time each was cached at.
+   * @param opts.maxPages - Most pages walked per kind.
+   * @param opts.signal - Abort token for this check.
+   * @returns The new and changed sets with their artwork, most recently updated first.
    */
-  private async _fetchSets(
-    url: string,
-    timeoutMs = 25_000,
-    strict = false,
-  ): Promise<PageSets | null>
+  async changedUserSets(
+    username: string,
+    known: ReadonlyMap<string, string | undefined>,
+    opts: { maxPages?: number; signal?: { aborted: boolean } } = {},
+  ): Promise<MediuxUserSet[]>
   {
-    const page = mediuxPageUrl(url)
-    if (!page)
-    {
-      Logger.warn('MediUX', `Refused to fetch a URL outside mediux.pro: ${url}`)
-      if (strict) throw new Error(`Not a MediUX page: ${url}`)
-      return null
-    }
-    try
-    {
-      const res = await fetch(page, {
-        headers: {
-          'User-Agent':      pick(USER_AGENTS),
-          'Accept':          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'Cache-Control':   'no-cache',
-        },
-        signal: AbortSignal.timeout(timeoutMs),
-      })
+    const maxPages = Math.max(1, opts.maxPages ?? 25)
+    const aborted = () => !!opts.signal?.aborted
+    const changed: ApiSetSummary[] = []
 
-      // MediUX set/boxset pages return HTTP 500 while still streaming the RSC
-      // payload with valid data - parse the body regardless of status
-      const html = await res.text()
-      if (!html || html.length < 500)
+    for (const kind of await this.userSetKinds(username))
+    {
+      const pages = Math.min(kind.totalPages, maxPages)
+      for (let page = 1; page <= pages && !aborted(); page++)
       {
-        if (strict) throw new Error(`HTTP ${res.status} with an empty page`)
-        Logger.warn('MediUX', `HTTP ${res.status}, empty/short body for: ${url}`)
-        return null
+        const listed = await this._listPage(pagePath(kind.path, page))
+        const fresh = listed.filter(s => !known.has(String(s.id)) || known.get(String(s.id)) !== s.updatedAt)
+        changed.push(...fresh.map(s => ({ ...s, kind: kind.kind })))
+        if (!fresh.length) break
       }
-      if (!res.ok) Logger.scrape('MediUX', `HTTP ${res.status} but parsing body anyway`)
-
-      const fallback = parseOgTitle(html)
-      const scripts: string[] = []
-      const re = /<script[^>]*>([\s\S]*?)<\/script[^>]*>/gi
-      let m: RegExpExecArray | null
-      while ((m = re.exec(html)) !== null) scripts.push(m[1])
-
-      Logger.scrape('MediUX', `HTTP: ${scripts.length} script tag(s)`)
-      const sets = setsFromScripts(scripts)
-      Logger.scrape('MediUX', `HTTP: extracted ${sets.length} set(s)`)
-      return { sets, fallback, flight: hasFlightData(scripts) }
     }
-    catch (err)
+    if (aborted() || !changed.length) return []
+
+    return (await this._catalogEntries(username, changed.map(s => ({ ...s, kind: s.kind as MediuxSetKind })), aborted))
+      .sort((a, b) => (Date.parse(b.dateUpdated ?? '') || 0) - (Date.parse(a.dateUpdated ?? '') || 0))
+  }
+
+  /**
+   * Reads the sets a link points at, with their artwork.
+   *
+   * @param link - A parsed MediUX link.
+   * @param aborted - Tells whether the read was stopped.
+   * @returns The sets; a creator link gives their most recently updated ones.
+   */
+  private async _linkTrees(link: MediuxLink, aborted: () => boolean): Promise<ApiSetTree[]>
+  {
+    switch (link.kind)
     {
-      const failure = `HTTP fetch failed for ${url}: ${err instanceof Error ? err.message : err}`
-      if (strict)
+      case 'set':
       {
-        Logger.scrape('MediUX', failure)
-        throw err instanceof Error ? err : new Error(String(err))
+        const set = await this._readSet(link.id, link.setKind)
+        return set ? [set] : []
       }
-      Logger.warn('MediUX', failure)
-      return null
+      case 'boxset':
+      {
+        const res = await mediuxGet<ApiBoxset>(`/boxsets/${link.id}`)
+        if (!res) return []
+        const owner: ApiCreatorRef = res.data.creator
+        return res.data.sets.filter(isSetTree).map(s => ({ ...s, creator: s.creator ?? owner }))
+      }
+      case 'show':
+        return this._titleSets('showSet', `/shows/${link.id}/sets`, aborted)
+      case 'movie':
+        return this._movieTrees(link.id, aborted)
+      case 'collection':
+        return this._titleSets('collectionSet', `/collections/${link.id}/sets`, aborted)
+      case 'creator':
+        return this._recentCreatorSets(link.username, aborted)
     }
   }
 
   /**
-   * Browser fallback for JS-rendered, anti-bot, or slow-hydration pages.
+   * Reads every set a title lists.
    *
-   * @param url - Page to scrape.
-   * @param allowed - Enabled fileTypes.
-   * @returns Posters found, empty on failure.
+   * @param kind - The kind of set the listing holds.
+   * @param listPath - The title's set listing path.
+   * @param aborted - Tells whether the read was stopped.
+   * @returns The sets with their artwork and download counts, in listing order.
    */
-  private async _scrapeViaBrowser(url: string, allowed: Set<string>): Promise<PosterInfo[]>
+  private async _titleSets(kind: MediuxSetKind, listPath: string, aborted: () => boolean): Promise<ApiSetTree[]>
   {
-    const pageUrl = mediuxPageUrl(url)
-    if (!pageUrl)
-    {
-      Logger.warn('MediUX', `Refused to load a URL outside mediux.pro: ${url}`)
-      return []
-    }
-    Logger.scrape('MediUX', `Browser: ${pageUrl}`)
-    const { context, page } = await this.newContext()
+    const listed = await this._listPage(listPath)
+    return this._readSets(listed.map(s => ({ kind, id: s.id })), aborted)
+  }
 
+  /**
+   * Reads a movie's own sets and its collection's sets that hold art for it.
+   *
+   * @param tmdbId - The movie's TMDB id.
+   * @param aborted - Tells whether the read was stopped.
+   * @returns Movie sets first, then the collection sets.
+   */
+  private async _movieTrees(tmdbId: string, aborted: () => boolean): Promise<ApiSetTree[]>
+  {
+    const [own, detail] = await Promise.all([
+      this._titleSets('movieSet', `/movies/${tmdbId}/sets`, aborted),
+      mediuxGet<ApiMovieDetail>(`/movies/${tmdbId}`),
+    ])
+    const collectionId = detail?.data.collection?.id
+    if (collectionId == null) return own
+    const shared = await this._titleSets('collectionSet', `/collections/${collectionId}/sets`, aborted)
+    const holdsMovie = (set: ApiSetTree) =>
+      set.kind === 'collectionSet' && !!set.collection.movies?.some(m => String(m.id) === tmdbId && (m.poster || m.backdrop))
+    return [...own, ...shared.filter(holdsMovie)]
+  }
+
+  /**
+   * Finds the MediUX collection a Plex collection's movies belong to.
+   *
+   * @param collectionTitle - The collection's name in Plex.
+   * @param childTmdbIds - TMDB ids of its movies, in collection order.
+   * @returns The collection's id, or undefined when no member names a matching collection.
+   */
+  private async _collectionOfMembers(collectionTitle: string, childTmdbIds: string[]): Promise<string | undefined>
+  {
+    const wanted = normalizeCollectionName(collectionTitle)
+    for (const id of childTmdbIds.slice(0, MAX_MEMBER_LOOKUPS))
+    {
+      if (this._aborted) return undefined
+      const detail = await mediuxGet<ApiMovieDetail>(`/movies/${id}`)
+      const collection = detail?.data.collection
+      if (!collection) continue
+      const name = normalizeCollectionName(collection.title)
+      if (name === wanted || name.includes(wanted) || wanted.includes(name)) return String(collection.id)
+    }
+    return undefined
+  }
+
+  /**
+   * Reads a creator's most recently updated sets across every kind.
+   *
+   * @param username - The creator.
+   * @param aborted - Tells whether the read was stopped.
+   * @returns Up to {@link CREATOR_LINK_SETS} sets, newest first.
+   */
+  private async _recentCreatorSets(username: string, aborted: () => boolean): Promise<ApiSetTree[]>
+  {
+    const kinds = await this.userSetKinds(username)
+    const listed: Array<ApiSetSummary & { kind: MediuxSetKind }> = []
+    for (const kind of kinds)
+    {
+      for (const s of await this._listPage(pagePath(kind.path, 1))) listed.push({ ...s, kind: kind.kind as MediuxSetKind })
+    }
+    listed.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+    return this._readSets(listed.slice(0, CREATOR_LINK_SETS), aborted)
+  }
+
+  /**
+   * Reads one catalog page: its listing, then each listed set that is not
+   * already known.
+   *
+   * @param username - The creator.
+   * @param entry - The page to read.
+   * @param seen - Set ids to leave unread.
+   * @param aborted - Tells whether the crawl was stopped.
+   * @returns The page's sets as catalog entries.
+   */
+  private async _catalogPage(
+    username: string,
+    entry: CatalogPage,
+    seen: ReadonlySet<string> = new Set(),
+    aborted: () => boolean = () => this._aborted,
+  ): Promise<MediuxUserSet[]>
+  {
+    const listed = (await this._listPage(entry.path)).filter(s => !seen.has(String(s.id)))
+    return this._catalogEntries(username, listed.map(s => ({ ...s, kind: entry.kind })), aborted)
+  }
+
+  /**
+   * Reads listed sets into catalog entries. Each entry is stamped with the
+   * update time its listing showed, which is what a later check compares.
+   *
+   * @param username - The creator.
+   * @param listed - Sets from a catalog listing, with their kind.
+   * @param aborted - Tells whether the read was stopped.
+   * @returns One entry per set that still exists.
+   */
+  private async _catalogEntries(
+    username: string,
+    listed: Array<ApiSetSummary & { kind: MediuxSetKind }>,
+    aborted: () => boolean,
+  ): Promise<MediuxUserSet[]>
+  {
+    if (!listed.length) return []
+    const avatar = await this._avatar(username)
+    const stamps = new Map(listed.map(s => [String(s.id), s.updatedAt]))
+    const trees = await this._readSets(listed, aborted, true)
+    return trees.map(t =>
+    {
+      const entry = creatorSet(t, avatar)
+      return { ...entry, dateUpdated: stamps.get(entry.id) ?? entry.dateUpdated }
+    })
+  }
+
+  /**
+   * Reads a listing of sets.
+   *
+   * @param path - A title's set listing or a creator's catalog page.
+   * @returns The listed sets, empty when nothing exists at the path.
+   */
+  private async _listPage(path: string): Promise<ApiSetSummary[]>
+  {
+    const res = await mediuxGet<ApiSetSummary[]>(path)
+    return Array.isArray(res?.data) ? res.data : []
+  }
+
+  /**
+   * Reads sets from their own paths, a few at a time. A set that no longer
+   * exists is left out.
+   *
+   * @param refs - Kind and id of each set.
+   * @param aborted - Tells whether the read was stopped; sets not yet started are then skipped.
+   * @param crawl - Part of a catalog crawl: fewer reads at once, and the
+   *   responses are not kept for revalidation, since the catalog cache holds them.
+   * @returns The sets, in the order asked for.
+   */
+  private async _readSets(
+    refs: Array<{ kind: MediuxSetKind; id: number }>,
+    aborted: () => boolean,
+    crawl = false,
+  ): Promise<ApiSetTree[]>
+  {
+    const read = await mapPool(refs, crawl ? CATALOG_SET_READS : SET_READS, async ref =>
+    {
+      if (aborted()) return null
+      const res = await mediuxGet<ApiSetTree>(`/${SET_PATHS[ref.kind]}/${ref.id}`, { remember: !crawl })
+      if (res) this._setKinds.set(String(ref.id), ref.kind)
+      return res?.data ?? null
+    })
+    return read.filter((s): s is ApiSetTree => s !== null)
+  }
+
+  /**
+   * Reads one set whose kind may not be known. A set link names only the id,
+   * so each kind's path is asked in turn until one answers.
+   *
+   * @param id - The set's id.
+   * @param hint - The kind, when the link named it.
+   * @returns The set, or null when no kind has a set by that id.
+   */
+  private async _readSet(id: string, hint?: MediuxSetKind): Promise<ApiSetTree | null>
+  {
+    const first = hint ?? this._setKinds.get(id)
+    const order = first ? [first, ...SET_KINDS.filter(k => k !== first)] : SET_KINDS
+    for (const kind of order)
+    {
+      const res = await mediuxGet<ApiSetTree>(`/${SET_PATHS[kind]}/${id}`)
+      if (!res) continue
+      this._setKinds.set(id, kind)
+      return res.data
+    }
+    return null
+  }
+
+  /**
+   * Converts sets into Library Browser summaries, with each creator's avatar.
+   *
+   * @param trees - Sets with their artwork.
+   * @returns One summary per set, in the same order.
+   */
+  private async _summaries(trees: ApiSetTree[]): Promise<PosterSetSummary[]>
+  {
+    const creators = [...new Set(trees.map(t => t.creator?.username).filter((u): u is string => !!u))]
+    await mapPool(creators, PROFILE_READS, u => this._avatar(u))
+    return trees.map(t => setSummary(t, undefined, (t.creator && this._avatars.get(t.creator.username.toLowerCase())) || undefined))
+  }
+
+  /**
+   * Looks up a creator's avatar, once per session. A profile that cannot be
+   * read costs only the picture.
+   *
+   * @param username - The creator.
+   * @returns The avatar address, or undefined when the creator has none.
+   */
+  private async _avatar(username: string): Promise<string | undefined>
+  {
+    const key = username.trim().toLowerCase()
+    const cached = this._avatars.get(key)
+    if (cached !== undefined) return cached ?? undefined
+    let res: Awaited<ReturnType<typeof mediuxGet<ApiUserProfile>>>
     try
     {
-      await sleepConfig('initial')
-      await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-      await page.waitForSelector('script', { timeout: 5_000 }).catch(() => {})
-      await page.waitForTimeout(1500)
-
-      const ogTitle = page.evaluate((): { title?: string } =>
-      {
-        const doc = (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(a: string): string | null } | null } }).document
-        const c = doc.querySelector('meta[property="og:title"]')?.getAttribute('content')
-        return { title: c ?? undefined }
-      })
-      const fallback = await withTimeout(ogTitle, SCRIPTS_READ_TIMEOUT_MS, 'the page did not answer').then((r): Fallback =>
-      {
-        if (!r.title) return {}
-        return splitTrailingYear(r.title) ?? { title: r.title }
-      }).catch(() => ({} as Fallback))
-
-      const scripts = await this._readScripts(page)
-      Logger.scrape('MediUX', `Browser: ${scripts.length} script tag(s)`)
-
-      const sets = setsFromScripts(scripts)
-      Logger.scrape('MediUX', `Browser: extracted ${sets.length} set(s)`)
-
-      if (sets.length) return this._emit(sets, allowed, url, fallback)
-
-      Logger.warn('MediUX', `No set data found for: ${url}`)
-      return []
+      res = await mediuxGet<ApiUserProfile>(`/users/${encodeURIComponent(key)}`)
     }
-    catch (err)
+    catch
     {
-      Logger.error('MediUX', `Browser scrape failed: ${err instanceof Error ? err.message : err}`)
-      return []
+      return undefined
     }
-    finally
-    {
-      await this.closeContext(context)
-    }
+    const id = res?.data.avatar?.id
+    const avatar = id ? mediuxAvatarUrl(id) : null
+    this._avatars.set(key, avatar)
+    return avatar ?? undefined
   }
+}
 
-  /**
-   * Reads the text content of every script tag on the page.
-   *
-   * @param page - Loaded page.
-   * @returns Non-empty script bodies.
-   */
-  private async _readScripts(page: Page): Promise<string[]>
+/**
+ * Builds the address of a page of a creator's sets from the first page's path.
+ *
+ * @param firstPagePath - Path of page 1, as the profile gives it.
+ * @param page - 1-based page number.
+ * @returns The page's path.
+ */
+function pagePath(firstPagePath: string, page: number): string
+{
+  return firstPagePath.replace(/\/pages\/\d+$/, `/pages/${page}`)
+}
+
+/**
+ * Orders a creator's catalog pages: page 1 of each kind, then page 2 of each,
+ * and so on, so the most recently updated sets of every kind come first.
+ *
+ * @param kinds - The creator's set kinds with their page counts.
+ * @returns Every page, in crawl order.
+ */
+function catalogPlan(kinds: ApiUserSetKind[]): CatalogPage[]
+{
+  const plan: CatalogPage[] = []
+  const deepest = Math.max(0, ...kinds.map(k => k.totalPages))
+  for (let page = 1; page <= deepest; page++)
   {
-    const reading = page.$$eval('script', (els: Array<{ textContent: string | null }>) =>
-      els.map(e => e.textContent ?? '').filter(Boolean),
-    )
-    return withTimeout(reading, SCRIPTS_READ_TIMEOUT_MS, 'the page did not hand over its scripts').catch(() => [])
-  }
-
-  /**
-   * Reads a set or title page over plain HTTP, asking twice. A page MediUX has
-   * not rendered lately can take most of a minute to build, and the build
-   * fills MediUX's cache, so the second request is usually quick.
-   *
-   * @param url - Page to read.
-   * @returns The page's sets, its og:title fallback, and whether it carried MediUX's data payload.
-   * @throws The second request's error when neither is answered.
-   */
-  private async _fetchPage(url: string): Promise<PageSets>
-  {
-    try
+    for (const kind of kinds)
     {
-      return await this._fetchRequired(url, PAGE_TIMEOUT_MS)
+      if (page <= kind.totalPages) plan.push({ kind: kind.kind as MediuxSetKind, path: pagePath(kind.path, page) })
     }
-    catch (err)
-    {
-      if (this._aborted || !mediuxPageUrl(url)) throw err
-      Logger.scrape('MediUX', `Asking again for ${url}`)
-    }
-    return this._fetchRequired(url, PAGE_RETRY_TIMEOUT_MS)
   }
-
-  /**
-   * Reads a page over plain HTTP, failing instead of returning nothing.
-   *
-   * @param url - Page to read.
-   * @param timeoutMs - Fetch budget.
-   * @returns The page's sets, fallback, and payload flag.
-   */
-  private async _fetchRequired(url: string, timeoutMs: number): Promise<PageSets>
-  {
-    const result = await this._fetchSets(url, timeoutMs, true)
-    if (!result) throw new Error(`Could not read ${url}`)
-    return result
-  }
-
-  /**
-   * Flattens sets into PosterInfo entries, applying per-set title/year fallbacks.
-   *
-   * @param sets - Sets to emit.
-   * @param allowed - Enabled fileTypes.
-   * @param url - Source URL, for logging.
-   * @param fallback - Page-level title/year fallback.
-   * @returns All posters across the sets.
-   */
-  private _emit(sets: MediuxSet[], allowed: Set<string>, url: string, fallback: Fallback = {}): PosterInfo[]
-  {
-    const out: PosterInfo[] = []
-    for (const set of sets)
-    {
-      if (this._aborted) break
-      // Per-set title/year handles creator pages where each set is a different
-      // title and the page-level og:title is absent
-      const fb: Fallback = { ...fallback, ...deriveSetFallback(set) }
-      const memberIds = memberIdIndex(set)
-      const found = (set.files ?? [])
-        .map(f => fileToInfo(f, set, allowed, fb, memberIds))
-        .filter((p): p is PosterInfo => p !== null)
-      const label = fb.title ?? set.name ?? `set ${set.id}`
-      Logger.scrape('MediUX', `"${label}" → ${found.length} poster(s)`)
-      out.push(...found)
-    }
-    Logger.scrape('MediUX', `Total: ${out.length} poster(s) from ${url}`)
-    return out
-  }
+  return plan
 }

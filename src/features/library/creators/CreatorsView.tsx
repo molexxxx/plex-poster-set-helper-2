@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useCreatorPrefs } from '../../../utils/creatorPrefs'
-import { appliedKey } from '../../../utils/appliedTracker'
+import { appliedKey, appliedUrlKey } from '../../../utils/appliedTracker'
 import { errorMessage } from '../../../utils/errorMessage'
 import { useCreatorsData } from './hooks/useCreatorsData'
 import CreatorRail from './components/CreatorRail'
@@ -63,9 +63,9 @@ export default function CreatorsView({ initialCreator }: { initialCreator: strin
             onApplied={(sKey, itemKey, title, year, urls) => setAppliedIdx(prev => ({
               setKeys: new Set(prev.setKeys).add(sKey),
               titles: new Set(prev.titles).add(appliedKey(title, year)),
-              posterUrls: new Set([...prev.posterUrls, ...urls]),
+              posterUrls: new Set([...prev.posterUrls, ...urls.map(appliedUrlKey)]),
               currentByItem: new Map(prev.currentByItem).set(itemKey, sKey),
-              currentPosterUrls: new Set([...prev.currentPosterUrls, ...urls]),
+              currentPosterUrls: new Set([...prev.currentPosterUrls, ...urls.map(appliedUrlKey)]),
             }))}
           />
         ) : (

@@ -10,19 +10,21 @@ import type { MediuxUserSet, UserSetsSnapshot, CreatorCrawlStatus } from '../ipc
 
 /**
  * Owns each creator's set crawl, decoupled from the renderer, with an on-disk
- * cache that survives app relaunches. The main process crawls MediUX in the
- * background, buffers matched sets per creator, and streams batches to the UI
- * over the shared appEvents bus (`library:userSetsChunk`).
+ * cache that survives app relaunches. The main process reads the creator's
+ * catalog from MediUX in the background, buffers matched sets per creator, and
+ * streams batches to the UI over the shared appEvents bus
+ * (`library:userSetsChunk`).
  *
  * On relaunch the buffer is seeded from disk, so opening a previously-viewed
- * creator shows instantly with no loading and no full re-scrape. A stale creator
+ * creator shows instantly with no loading and no full re-read. A stale creator
  * is refreshed incrementally in the background - only the newest pages are
- * fetched, stopping as soon as it reaches sets already cached - so unchanged
- * creators cost at most a page or two, not a full crawl.
+ * listed, stopping as soon as a page holds nothing new, and only new or
+ * changed sets are read - so an unchanged creator costs a few small requests.
  *
- * A full crawl of a large creator takes minutes, so it is checkpointed after
- * every batch of pages. A crawl cut short by quitting the app or by a page that
- * failed to load resumes from its last page instead of starting over.
+ * A full crawl of a large creator reads every set, so it is checkpointed after
+ * every page. A crawl cut short by quitting the app, by a page that failed to
+ * load, or by MediUX limiting requests resumes from its last page instead of
+ * starting over.
  */
 
 interface CrawlState {
@@ -73,14 +75,16 @@ const FRESH_TTL = 15 * 60 * 1000
  * scheduled creator syncs plus the ones being browsed.
  */
 const MAX_CREATORS = 8
-/** Safety bound on pages walked during an incremental resync. */
+/** Safety bound on pages walked per kind of set during an incremental resync. */
 const INCREMENTAL_MAX_PAGES = 25
 /**
  * Bumped whenever the fields parsed from a set change meaning, so a catalog
  * cached by an older build is crawled again instead of trusted. Version 1
- * named title-card-only sets after their set name.
+ * named title-card-only sets after their set name. Version 2 held image
+ * addresses on api.mediux.pro, which stopped answering when MediUX moved to
+ * mediux.io.
  */
-export const CREATOR_CACHE_VERSION = 2
+export const CREATOR_CACHE_VERSION = 3
 
 const cacheFile = () => path.join(getUserDataPath(), 'creator-sets.json')
 
@@ -180,10 +184,14 @@ function snapshot(state: CrawlState, knownRev?: number): UserSetsSnapshot {
   }
 }
 
-/** Match one creator set against the Plex library, filling matchedKey/Type. */
+/**
+ * Match one creator set against the Plex library, filling matchedKey/Type. A
+ * collection set names no single title, so it is left for the apply step,
+ * which routes its art to the Plex collection and member movies.
+ */
 async function matchOne(s: MediuxUserSet): Promise<MediuxUserSet> {
-  if (!s.title) return s
-  const match = await PlexService.findInLibrary({ title: s.title, year: s.year, libraries: [], type: s.mediaType })
+  if (!s.title || !s.tmdbId) return s
+  const match = await PlexService.findInLibrary({ title: s.title, year: s.year, libraries: [], type: s.mediaType, tmdbId: s.tmdbId })
   return match ? { ...s, matchedKey: match.key, matchedType: match.type as 'movie' | 'show' } : s
 }
 
@@ -297,34 +305,21 @@ async function runReread(state: CrawlState): Promise<void> {
 }
 
 /**
- * Cheap background resync of a cached creator: walk the newest pages only,
- * collecting sets not already cached or changed since they were cached, and
- * stop as soon as a page yields nothing new (we've reached known territory).
- * Fresh sets are prepended, and the UI is sent only those sets in one `upsert`
- * chunk rather than the whole catalog again.
+ * Cheap background resync of a cached creator: list the newest pages of each
+ * kind of set only, stopping as soon as a page yields nothing new, and read
+ * just the sets not already cached or changed since they were cached. Fresh
+ * sets are prepended, and the UI is sent only those sets in one `upsert` chunk
+ * rather than the whole catalog again.
  */
 async function runIncrementalRefresh(state: CrawlState): Promise<void> {
   if (state.refreshing) return
   state.refreshing = true
   const signal = state.signal = { aborted: false }
   try {
+    // An unknown id is a new set; a changed update time means the creator
+    // added or replaced files in a set that is already cached.
     const known = new Map(state.sets.map(s => [s.id, s.dateUpdated]))
-    const fresh: MediuxUserSet[] = []
-    for (let page = 1; page <= INCREMENTAL_MAX_PAGES && !signal.aborted; page++) {
-      const pageSets = await ScraperFactory.browseMediuxUser(state.username, page)
-      if (!pageSets.length) break   // past the end of the catalog
-      let pageHadNew = false
-      for (const s of pageSets) {
-        // An unknown id is a new set; a changed date_updated means the creator
-        // added or replaced files in a set that is already cached.
-        if (known.has(s.id) && known.get(s.id) === s.dateUpdated) continue
-        known.set(s.id, s.dateUpdated)
-        fresh.push(s)
-        pageHadNew = true
-      }
-      if (!pageHadNew) break        // caught up to already-cached sets
-      await new Promise(r => setTimeout(r, 250))
-    }
+    const fresh = await ScraperFactory.mediuxUserChanges(state.username, known, { maxPages: INCREMENTAL_MAX_PAGES, signal })
     if (signal.aborted) return
 
     let matched: MediuxUserSet[] = []

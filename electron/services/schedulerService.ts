@@ -13,7 +13,7 @@ import { getUserDataPath } from '../runtime/paths'
 import { appEvents } from '../runtime/events'
 import { isWebMode } from '../runtime/runtime'
 import {
-  addSlotCoverage, appliedUrlIndex, isSlotCovered, mergeAppliedRecords, posterSlot, slotCoverage,
+  addSlotCoverage, appliedUrlIndex, appliedUrlKey, isSlotCovered, mergeAppliedRecords, posterSlot, slotCoverage,
   type SlotCoverage,
 } from './schedule/appliedArt'
 import { coverageKey, creatorOfUrl, setRefOfUrl } from './schedule/coverage'
@@ -486,7 +486,7 @@ export const SchedulerService = {
       }
       if (ctx.kinds && !ctx.kinds.has(target.type)) return
       const targetLabel = titleLabel(target.title, target.year)
-      if (ctx.applied?.get(target.key)?.has(poster.url)) {
+      if (ctx.applied?.get(target.key)?.has(appliedUrlKey(poster.url))) {
         tally.skipped++
         return
       }

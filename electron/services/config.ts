@@ -5,6 +5,7 @@ import type { AppConfig, SharedDataResult, SharedDataStatus } from '../ipc/types
 import { getUserDataPath, getLogPath } from '../runtime/paths'
 import { isWebMode } from '../runtime/runtime'
 import { SHARED_KEYS, SharedDataStore, pickShared } from './sharedData'
+import { moveMediuxAddresses } from './mediuxMigration'
 
 /** The server address a fresh install starts with. */
 export const DEFAULT_SERVER_URL = 'http://localhost:32400'
@@ -133,6 +134,22 @@ export const ConfigService = {
     migrateLegacyElectronStore()
     if (!readRaw().clientIdentifier) {
       writeKey('clientIdentifier', randomUUID())
+    }
+    ConfigService.moveMediuxAddresses()
+  },
+
+  /**
+   * Rewrites saved mediux.pro links and thumbnails to mediux.io (see
+   * moveMediuxAddresses). Runs on every start, since a shared data folder can
+   * bring back records written by a computer still on an older version. An
+   * unreachable shared folder leaves the data as it is until the next start.
+   */
+  moveMediuxAddresses(): void {
+    try {
+      const moved = moveMediuxAddresses(ConfigService.get())
+      if (moved) ConfigService.set(moved)
+    } catch {
+      /* retried on the next start */
     }
   },
 
