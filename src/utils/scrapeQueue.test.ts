@@ -22,6 +22,7 @@ describe('queue text helpers', () =>
   {
     expect(sourceFromUrl('https://theposterdb.com/set/2')).toBe('posterdb')
     expect(sourceFromUrl('https://MEDIUX.pro/sets/1')).toBe('mediux')
+    expect(sourceFromUrl('https://mediux.io/sets/1')).toBe('mediux')
     expect(sourceFromUrl('https://example.com/x')).toBeNull()
   })
 

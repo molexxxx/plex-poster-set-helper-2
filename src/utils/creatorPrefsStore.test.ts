@@ -116,6 +116,9 @@ describe('parseCreatorInput', () =>
   it('reads a profile link from either site', () =>
   {
     expect(parseCreatorInput('https://mediux.pro/user/alice?tab=sets')).toEqual({ source: 'mediux', name: 'alice' })
+    expect(parseCreatorInput('https://mediux.pro/user/alice/sets')).toEqual({ source: 'mediux', name: 'alice' })
+    expect(parseCreatorInput('https://mediux.io/users/WillTong93')).toEqual({ source: 'mediux', name: 'WillTong93' })
+    expect(parseCreatorInput('mediux.io/users/a%20b')).toEqual({ source: 'mediux', name: 'a b' })
     expect(parseCreatorInput('https://theposterdb.com/user/Bob%20Ross')).toEqual({ source: 'posterdb', name: 'Bob Ross' })
   })
 

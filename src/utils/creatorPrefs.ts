@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { AppConfig, HiddenCreator } from '../../electron/ipc/types'
 import type { SetSource } from './posterGroups'
+import { mediuxCreatorName } from '../../electron/scrapers/mediux/mediuxSite'
 
 /**
  * A creator is followed, hidden, or neither - never both. Following highlights
@@ -116,8 +117,8 @@ export function parseCreatorInput(input: string): { source: SetSource; name: str
   const t = input.trim()
   const posterdb = t.match(/theposterdb\.com\/user\/([^/?#]+)/i)
   if (posterdb) return { source: 'posterdb', name: decodeURIComponent(posterdb[1]) }
-  const mediux = t.match(/mediux\.pro\/user\/([^/?#]+)/i)
-  if (mediux) return { source: 'mediux', name: decodeURIComponent(mediux[1]) }
+  const mediux = mediuxCreatorName(t)
+  if (mediux) return { source: 'mediux', name: mediux }
   const name = t.replace(/^@/, '').trim()
   if (!name || /[/\s]/.test(name) || /^https?:/i.test(name)) return null
   return { source: 'mediux', name }

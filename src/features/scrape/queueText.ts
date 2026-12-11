@@ -9,7 +9,7 @@ import type { PosterResult } from './hooks/useScrapeStore'
 export function sourceFromUrl(url: string): 'posterdb' | 'mediux' | null
 {
   if (/theposterdb\.com/i.test(url)) return 'posterdb'
-  if (/mediux\.pro/i.test(url)) return 'mediux'
+  if (/mediux\.(?:io|pro)/i.test(url)) return 'mediux'
   return null
 }
 

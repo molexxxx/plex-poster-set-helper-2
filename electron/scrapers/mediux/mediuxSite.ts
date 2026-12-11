@@ -101,6 +101,28 @@ export function parseMediuxLink(url: string): MediuxLink | null
 }
 
 /**
+ * Reads the creator a MediUX profile link names, in text typed or pasted into
+ * a search or follow box. Unlike {@link parseMediuxLink}, the username keeps
+ * the case it was written in, for display.
+ *
+ * @param text - Text that may hold a link such as mediux.io/users/Name or mediux.pro/user/Name/sets.
+ * @returns The username, or null when the text holds no MediUX profile link.
+ */
+export function mediuxCreatorName(text: string): string | null
+{
+  const match = /mediux\.(?:io|pro)\/users?\/([^/?#\s]+)/i.exec(text)
+  if (!match) return null
+  try
+  {
+    return decodeURIComponent(match[1])
+  }
+  catch
+  {
+    return match[1]
+  }
+}
+
+/**
  * Builds the page address of a set.
  *
  * @param id - The set's id.

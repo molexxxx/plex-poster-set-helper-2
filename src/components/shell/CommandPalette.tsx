@@ -10,6 +10,7 @@ import type { LibrarySection, ScheduledJob, LibraryItem } from '../../../electro
 import { NAV_ENTRIES } from './navModel'
 import { useScrapeStore } from '../../features/scrape/hooks/useScrapeStore'
 import { useNavStore } from '../../app/navStore'
+import { mediuxCreatorName } from '../../../electron/scrapers/mediux/mediuxSite'
 import { useAppContext } from '../../app/AppContext'
 import { setCreatorState } from '../../utils/creatorPrefs'
 import styles from './CommandPalette.module.css'
@@ -34,8 +35,8 @@ interface Entry { cmd: Command; group: string }
 
 const GROUP_ORDER = ['Suggestion', 'Recent', 'In your library', 'Go to', 'Quick action', 'Settings', 'Schedules', 'Creators', 'Libraries']
 
-const SUPPORTED = /theposterdb\.com|mediux\.pro/i
-const URL_LIKE = /https?:\/\/|theposterdb\.com|mediux\.pro/i
+const SUPPORTED = /theposterdb\.com|mediux\.(?:io|pro)/i
+const URL_LIKE = /https?:\/\/|theposterdb\.com|mediux\.(?:io|pro)/i
 const RECENTS_KEY = 'cmdPalette.recents'
 
 /** True when the query is a pasteable poster source URL (not a user profile). */
@@ -154,9 +155,9 @@ export default function CommandPalette({ open, onClose, onNavigate, onToggleLogs
 
     // Smart URL handling: a creator profile offers follow/browse; any other
     // supported URL offers a scrape.
-    const userMatch = q.match(/mediux\.pro\/user\/([^/?#]+)/i)
-    if (userMatch) {
-      const name = userMatch[1].replace(/^@/, '')
+    const creator = mediuxCreatorName(q)
+    if (creator) {
+      const name = creator.replace(/^@/, '')
       list.push({
         id: `follow:${name.toLowerCase()}`, group: 'Suggestion', recentable: false,
         label: `Follow @${name}`, sub: 'Add to your MediUX creators and open their sets',
