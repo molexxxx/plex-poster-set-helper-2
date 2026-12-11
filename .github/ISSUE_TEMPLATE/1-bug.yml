@@ -80,7 +80,7 @@ body:
     attributes:
       label: Set or poster link
       description: The MediUX or ThePosterDB link involved, if any.
-      placeholder: https://mediux.pro/sets/12345
+      placeholder: https://mediux.io/sets/12345
 
   - type: textarea
     id: logs

@@ -78,7 +78,7 @@ Install it from **Community Applications**: search for _Plex Poster Helper_ in t
 
 ## First run
 
-1. **Browser check.** The app ships with the Chromium headless shell it uses to read the poster sites, so the first launch only checks that it starts. Nothing is downloaded. If the check fails, see [Troubleshooting](#troubleshooting-and-support).
+1. **Browser check.** The app ships with the Chromium headless shell it uses for ThePosterDB pages that need a browser, so the first launch only checks that it starts. Nothing is downloaded. If the check fails, see [Troubleshooting](#troubleshooting-and-support).
 2. **Sign in to Plex.** Open **Settings → Plex → Account → Sign in with Plex** and approve the request in your browser; the Docker web page asks you to sign in as soon as it opens, and from then on only that Plex account can sign in. Your server is detected automatically and every library is included. To leave one out, switch it off under **Settings → Plex → Libraries**.
 3. **Add a TMDB API key** (optional, recommended). A free [TMDB API key](https://www.themoviedb.org/settings/api) fixes most matching problems for titles Plex stores without a TMDB ID. The first launch offers a step to paste one, or add it later under **Settings → Artwork → Title matching**. See [How matching works](#how-matching-works).
 
@@ -104,7 +104,7 @@ Pick a title and its MediUX and ThePosterDB sets appear in one list, each tagged
 The **Scheduler** re-applies sets and creators on a repeating schedule, so new episode title cards and new uploads get art without a trip back to the app.
 
 - **Quick sync:** click **Schedule** on any set, or **Set up sync…** on a MediUX creator, which asks whether to start from today's uploads or apply the whole catalog now. Repeat clicks never stack duplicate jobs, a creator's sets share one job, and **Settings → Artwork → Schedule and Sync timing** picks the schedule these buttons start with.
-- **Whole MediUX catalogs:** a creator job reads every set the creator has published. The first run crawls the catalog once, which takes a few minutes for a prolific creator; later runs only read pages with new or updated sets, and a first crawl cut short resumes where it stopped. A creator job that starts from today applies only sets added or updated since, and where a title has several sets they apply oldest to newest, so the newest ends up on top.
+- **Whole MediUX catalogs:** a creator job reads every set the creator has published. The first run reads the catalog once, which takes a minute or two for a creator with a couple of thousand sets; later runs only read sets that are new or updated, and a first read cut short resumes where it stopped. A creator job that starts from today applies only sets added or updated since, and where a title has several sets they apply oldest to newest, so the newest ends up on top.
 - **Artwork types per job:** a job applies the types picked in Settings until you pick others under **How it applies**, for example posters and backdrops but no title cards for a show whose cards you don't want. A job with its own types keeps them when Settings changes, and **Use Settings** puts it back. The creator sync dialog has the same choice, and **Schedule** on a set carries over the sets panel's types when they differ from Settings.
 - **Movies, TV shows, or collections only:** **Applies to**, in a job's **How it applies** and in the creator sync dialog, limits a job to some kinds of title. Take one creator's TV show art without their movie posters, and let another creator's job cover your movies; a job never applies art to a kind it leaves out.
 - **Only apply new artwork** (on by default) skips posters already applied to an item, so Plex doesn't pile up duplicates. **Only fill gaps** makes a job a backup creator that adds only what other art doesn't cover.
@@ -146,10 +146,10 @@ Scheduled jobs and **Manual Import** accept links from both sites. Manual Import
 
 | Site | Links |
 |---|---|
-| **[MediUX](https://mediux.pro)** | Sets (`/sets/123`), boxsets (`/boxsets/123`, a whole collection at once), show pages (`/shows/123`), and creator pages (`/user/name`). Full-quality posters, season posters, title cards, and backdrops. |
+| **[MediUX](https://mediux.io)** | Sets (`/sets/123`), boxsets (`/boxsets/123`, a whole collection at once), show, movie, and collection pages (`/shows/123`, `/movies/123`, `/collections/123`), and creator pages (`/users/name`). Full-quality posters, season posters, title cards, and backdrops, read through MediUX's public API. Links from the old mediux.pro address still work. |
 | **[ThePosterDB](https://theposterdb.com)** | Sets (`/set/123`), single posters (`/poster/123`), and user uploads (`/user/name`). |
 
-The link button in the Library Browser's sets panel accepts the same set and poster links, plus a title's own page on either site (`mediux.pro/movies/123`, `mediux.pro/shows/123`, `theposterdb.com/posters/123`), to attach every set listed there to a title.
+The link button in the Library Browser's sets panel accepts the same set and poster links, plus a title's own page on either site (`mediux.io/movies/123`, `mediux.io/shows/123`, `theposterdb.com/posters/123`), to attach every set listed there to a title.
 
 ## How matching works
 
@@ -221,7 +221,7 @@ npm run dev
 
 To update a source checkout, run `git pull` and `npm install`, then `npm run dev`.
 
-**Stack:** Electron, React 19, TypeScript, Vite, Tailwind, Playwright for scraping, and Fastify for the web and Docker server.
+**Stack:** Electron, React 19, TypeScript, Vite, Tailwind, the MediUX public API, Playwright for ThePosterDB pages that need a browser, and Fastify for the web and Docker server.
 
 ## Contributing
 
@@ -231,5 +231,5 @@ Issues and pull requests are welcome. Before opening a PR, run `npm run lint`, `
 
 [MIT](LICENSE) © molexxxx
 
-- **[MediUX](https://mediux.pro)** and **[ThePosterDB](https://theposterdb.com)**, the communities behind the artwork.
+- **[MediUX](https://mediux.io)** and **[ThePosterDB](https://theposterdb.com)**, the communities behind the artwork.
 - Inspired by [bbrown430/plex-poster-set-helper](https://github.com/bbrown430/plex-poster-set-helper), the original Python tool, and rebuilt from the ground up as a cross-platform app.

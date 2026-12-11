@@ -12,7 +12,7 @@ export function Credits()
       <dl>
         <div>
           <dt>Artwork by the communities of</dt>
-          <dd><a href="https://mediux.pro">MediUX</a> <span aria-hidden="true">and</span> <a href="https://theposterdb.com">ThePosterDB</a></dd>
+          <dd><a href="https://mediux.io">MediUX</a> <span aria-hidden="true">and</span> <a href="https://theposterdb.com">ThePosterDB</a></dd>
         </div>
         <div>
           <dt>Built and maintained by</dt>
