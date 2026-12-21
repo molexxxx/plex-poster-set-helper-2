@@ -47,11 +47,11 @@
     "@fastify/static": "^11.0.0",
     "cheerio": "^1.2.0",
     "electron-updater": "^6.8.12",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "fuse.js": "^7.5.0",
     "node-cron": "^4.6.0",
     "p-limit": "^3.1.0",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.1",
     "plex-oauth": "^2.2.1",
     "winston": "^3.19.0"
   },
